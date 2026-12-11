@@ -2,6 +2,7 @@ extends StaticBody3D
 
 const RaftMast := preload("res://scripts/structures/raft_mast.gd")
 const RaftHelm := preload("res://scripts/structures/raft_helm.gd")
+const SurvivalMeshes := preload("res://scripts/items/survival_meshes.gd")
 
 @export var water_drag: float = 1.8
 @export var angular_drag: float = 2.6
@@ -9,23 +10,24 @@ const RaftHelm := preload("res://scripts/structures/raft_helm.gd")
 @export var paddle_acceleration: float = 11.0
 @export var sail_speed: float = 3.8
 
-## Limites úteis do deck de madeira para posicionamento de estruturas (Baús, etc.)
-const DECK_LIMIT_X: float = 1.80
-const DECK_LIMIT_Z_MIN: float = -1.80
-const DECK_LIMIT_Z_MAX: float = 1.80
-
+const TILE_SIZE := 2.3
+const DECK_HEIGHT := 0.20
+const TILE_OFFSET := Vector2.ONE * TILE_SIZE
+const DIRECTIONS: Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
 const ROWING_EDGE_WIDTH: float = 0.65
 const BOARDING_MAX_GAP: float = 0.60
 const SHORE_CLEARANCE: float = 0.30
 
 var linear_velocity_xz: Vector3 = Vector3.ZERO
 var angular_velocity_y: float = 0.0
+var _deck_cells: Dictionary[Vector2i, bool] = {
+	Vector2i(0, 0): true, Vector2i(0, 1): true, Vector2i(1, 0): true, Vector2i(1, 1): true,
+}
 
 @onready var mast: RaftMast = $Mast
 @onready var helm: RaftHelm = $Helm
-@onready var _deck: CollisionShape3D = $DeckCollision
-@onready var _deck_half_size: Vector3 = (_deck.shape as BoxShape3D).size * 0.5
 @onready var _seafloor: Node = get_tree().get_first_node_in_group("seafloor")
+@onready var placed_structures: Node3D = $PlacedStructures
 
 
 func _ready() -> void:
@@ -71,10 +73,18 @@ func _hits_shore(next_position: Vector3, turn: float) -> bool:
 	if not is_instance_valid(_seafloor):
 		return false
 	var basis: Basis = global_basis.rotated(Vector3.UP, turn)
+	for cell: Vector2i in _deck_cells:
+		if _tile_hits_shore(cell, next_position, basis):
+			return true
+	return false
+
+
+func _tile_hits_shore(cell: Vector2i, origin: Vector3, basis: Basis) -> bool:
+	var center: Vector3 = origin + basis * tile_center(cell)
 	for x in range(-1, 2):
 		for z in range(-1, 2):
-			var sample: Vector3 = next_position + basis * Vector3(x * _deck_half_size.x, 0.0, z * _deck_half_size.z)
-			if float(_seafloor.call("get_seafloor_height", sample.x, sample.z)) > next_position.y - SHORE_CLEARANCE:
+			var sample: Vector3 = center + basis * Vector3(x, 0.0, z) * (TILE_SIZE * 0.5)
+			if float(_seafloor.call("get_seafloor_height", sample.x, sample.z)) > origin.y - SHORE_CLEARANCE:
 				return true
 	return false
 
@@ -83,31 +93,43 @@ func is_player_on_raft(player: CharacterBody3D) -> bool:
 	if player.get("is_swimming") or player.get("is_boarding"):
 		return false
 	var local_pos: Vector3 = to_local(player.global_position)
-	return absf(local_pos.x) <= _deck_half_size.x + 0.35 and absf(local_pos.z) <= _deck_half_size.z + 0.35 and local_pos.y >= 0.05 and local_pos.y <= 3.5
+	if local_pos.y < 0.05 or local_pos.y > 3.5:
+		return false
+	var point := Vector2(local_pos.x, local_pos.z)
+	if _deck_cells.has(_cell_at(point)):
+		return true
+	for direction: Vector2i in DIRECTIONS:
+		if _deck_cells.has(_cell_at(point + Vector2(direction) * 0.30)):
+			return true
+	return false
 
 
 func is_player_on_deck(player: CharacterBody3D) -> bool:
 	if not player.is_on_floor() or player.get("is_swimming"):
 		return false
-	var foot: Vector3 = to_local(player.global_position) - _deck.position
-	return absf(foot.y - _deck_half_size.y) <= 0.12 and absf(foot.x) <= _deck_half_size.x and absf(foot.z) <= _deck_half_size.z
+	var foot: Vector3 = to_local(player.global_position)
+	return absf(foot.y - DECK_HEIGHT) <= 0.12 and _deck_cells.has(deck_cell_at(foot))
 
 
 func get_rowing_edge(player: CharacterBody3D) -> Vector3:
 	if not is_player_on_deck(player):
 		return Vector3.ZERO
-	var foot: Vector3 = to_local(player.global_position) - _deck.position
-	var side_gap: float = _deck_half_size.x - absf(foot.x)
-	if side_gap <= ROWING_EDGE_WIDTH:
-		return global_basis.x * signf(foot.x)
+	var right: float = get_distance_to_edge(player.global_position, global_basis.x)
+	var left: float = get_distance_to_edge(player.global_position, -global_basis.x)
+	if minf(left, right) <= ROWING_EDGE_WIDTH:
+		return global_basis.x if right < left else -global_basis.x
 	return Vector3.ZERO
 
 
 func get_distance_to_edge(world_position: Vector3, edge: Vector3) -> float:
-	var local_out: Vector3 = global_basis.inverse() * edge
-	var foot: Vector3 = to_local(world_position) - _deck.position
-	var limit: float = absf(local_out.x) * _deck_half_size.x + absf(local_out.z) * _deck_half_size.z
-	return maxf(0.0, limit - foot.dot(local_out))
+	var foot: Vector3 = to_local(world_position)
+	var cell: Vector2i = deck_cell_at(foot)
+	var side: int = 1 if edge.dot(global_basis.x) > 0.0 else -1
+	var step := Vector2i(side, 0)
+	while _deck_cells.has(cell + step):
+		cell += step
+	var boundary: float = tile_center(cell).x + side * TILE_SIZE * 0.5
+	return maxf(0.0, (boundary - foot.x) * side)
 
 
 func apply_paddle_stroke(edge: Vector3, direction: float, effort: float, delta: float) -> void:
@@ -137,58 +159,114 @@ func get_boarding_route(world_foot: Vector3, facing: Vector3, water_height: floa
 	var depth: float = water_height - world_foot.y
 	if depth < 0.24 or depth > 2.15:
 		return PackedVector3Array()
-	var foot: Vector3 = to_local(world_foot) - _deck.position
-	var side_gap: float = absf(foot.x) - _deck_half_size.x
-	var end_gap: float = absf(foot.z) - _deck_half_size.z
-	var gap: float = maxf(side_gap, end_gap)
-	if gap < 0.1 or gap > BOARDING_MAX_GAP:
+	var foot: Vector3 = to_local(world_foot)
+	var cell_at_foot: Vector2i = deck_cell_at(foot)
+	if _deck_cells.has(cell_at_foot):
 		return PackedVector3Array()
+	var nearest: float = INF
+	var route := PackedVector3Array()
+	for x in range(-1, 2):
+		for z in range(-1, 2):
+			var cell := cell_at_foot + Vector2i(x, z)
+			if not _deck_cells.has(cell):
+				continue
+			for side: Vector2i in DIRECTIONS:
+				if _deck_cells.has(cell + side):
+					continue
+				var outward := Vector3(side.x, 0.0, side.y)
+				var ledge: Vector3 = _boarding_ledge(cell, foot, facing, outward)
+				if not ledge.is_finite():
+					continue
+				var distance: float = Vector2(foot.x - ledge.x, foot.z - ledge.z).length_squared()
+				if distance < nearest:
+					nearest = distance
+					route = PackedVector3Array([ledge, ledge + outward * 0.55 + Vector3.UP * 0.14, ledge - outward * 0.66 + Vector3.UP * 0.14])
+	return route
 
-	var side_edge: bool = side_gap >= end_gap
-	var outward := Vector3(signf(foot.x), 0, 0) if side_edge else Vector3(0, 0, signf(foot.z))
-	if facing.dot(global_basis * -outward) < 0.35:
-		return PackedVector3Array()
-	var ledge := Vector3(
-		clampf(foot.x, -_deck_half_size.x + 0.58, _deck_half_size.x - 0.58),
-		_deck_half_size.y,
-		clampf(foot.z, -_deck_half_size.z + 0.58, _deck_half_size.z - 0.58)
-	)
-	if side_edge:
-		ledge.x = outward.x * _deck_half_size.x
-	else:
-		ledge.z = outward.z * _deck_half_size.z
-	ledge += _deck.position
-	var raised: Vector3 = ledge + outward * 0.55 + Vector3.UP * 0.14
-	var landing: Vector3 = ledge - outward * 0.66 + Vector3.UP * 0.14
-	return PackedVector3Array([ledge, raised, landing])
+
+func _boarding_ledge(cell: Vector2i, foot: Vector3, facing: Vector3, outward: Vector3) -> Vector3:
+	var ledge: Vector3 = tile_center(cell) + outward * TILE_SIZE * 0.5
+	var gap: float = (foot - ledge).dot(outward)
+	if gap < 0.10 or gap > BOARDING_MAX_GAP or facing.dot(global_basis * -outward) < 0.35:
+		return Vector3.INF
+	var tangent: Vector3 = Vector3.UP.cross(outward)
+	var along_edge: float = (foot - ledge).dot(tangent)
+	if absf(along_edge) > TILE_SIZE * 0.5 + 0.12:
+		return Vector3.INF
+	var corner: float = TILE_SIZE * 0.5 - 0.32
+	return ledge + tangent * clampf(along_edge, -corner, corner)
 
 
 func get_spawn_position() -> Vector3:
 	return to_global(Vector3(0.0, 0.35, 1.18))
 
 
-func is_valid_structure_placement(local_pos: Vector3, structure_radius: float = 0.48) -> bool:
-	# 1. Verifica se está dentro dos limites das tábuas do deck do raft
-	if absf(local_pos.x) > (DECK_LIMIT_X - structure_radius * 0.5):
-		return false
-	if local_pos.z < (DECK_LIMIT_Z_MIN + structure_radius * 0.5) or local_pos.z > (DECK_LIMIT_Z_MAX - structure_radius * 0.5):
-		return false
-
-	var pos_2d := Vector2(local_pos.x, local_pos.z)
-
-	# 2. Reserva a base do mastro.
-	var mast_center := Vector2(mast.position.x, mast.position.z)
-	if pos_2d.distance_to(mast_center) < 0.38 + structure_radius:
-		return false
-	var helm_center := Vector2(helm.position.x, helm.position.z)
-	if pos_2d.distance_to(helm_center) < 0.42 + structure_radius:
-		return false
-
-	# 3. Verifica colisão com outros baús/estruturas já colocados no raft
-	for existing in get_tree().get_nodes_in_group("storage_chest"):
-		if existing is Node3D:
-			var ex_local: Vector3 = to_local(existing.global_position)
-			if pos_2d.distance_to(Vector2(ex_local.x, ex_local.z)) < 0.52 + structure_radius:
+func is_valid_structure_placement(local_pos: Vector3, footprint: Vector2 = Vector2(0.96, 0.68)) -> bool:
+	var area := _footprint(local_pos, footprint).grow(0.10)
+	var first: Vector2i = _cell_at(area.position)
+	var last: Vector2i = _cell_at(area.end)
+	for x in range(first.x, last.x + 1):
+		for z in range(first.y, last.y + 1):
+			if not _deck_cells.has(Vector2i(x, z)):
 				return false
+	if area.intersects(_footprint(mast.position, Vector2(0.72, 0.72))) or area.intersects(_footprint(helm.position, Vector2(0.93, 0.98))):
+		return false
+	var starter := get_node_or_null("StarterChest") as Node3D
+	if starter and area.intersects(_footprint(starter.position, Vector2(0.96, 0.68))):
+		return false
+	for structure: Node3D in placed_structures.get_children():
+		var dimensions: Vector2 = structure.get_meta("footprint", Vector2(0.96, 0.68))
+		if area.intersects(_footprint(structure.position, dimensions)):
+			return false
+	return true
 
+
+func _footprint(center: Vector3, dimensions: Vector2) -> Rect2:
+	return Rect2(Vector2(center.x, center.z) - dimensions * 0.5, dimensions)
+
+
+func _cell_at(point: Vector2) -> Vector2i:
+	return Vector2i(((point + TILE_OFFSET) / TILE_SIZE).floor())
+
+
+func deck_cell_at(point: Vector3) -> Vector2i:
+	return _cell_at(Vector2(point.x, point.z))
+
+
+func tile_center(cell: Vector2i) -> Vector3:
+	var center: Vector2 = (Vector2(cell) + Vector2.ONE * 0.5) * TILE_SIZE - TILE_OFFSET
+	return Vector3(center.x, DECK_HEIGHT, center.y)
+
+
+func can_add_deck_tile(cell: Vector2i) -> bool:
+	if _deck_cells.has(cell):
+		return false
+	for side: Vector2i in DIRECTIONS:
+		if _deck_cells.has(cell + side):
+			return not is_instance_valid(_seafloor) or not _tile_hits_shore(cell, global_position, global_basis)
+	return false
+
+
+func add_deck_tile(cell: Vector2i) -> bool:
+	if not can_add_deck_tile(cell):
+		return false
+	_deck_cells[cell] = true
+	var center: Vector3 = tile_center(cell)
+	var collider := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(TILE_SIZE, 0.30, TILE_SIZE)
+	collider.shape = shape
+	collider.position = center - Vector3.UP * 0.15
+	add_child(collider)
+	var plank_mesh := BoxMesh.new()
+	plank_mesh.size = Vector3(TILE_SIZE / 4.0 - 0.022, 0.15, TILE_SIZE - 0.014)
+	plank_mesh.material = $Visuals/Plank3.get_active_material(0)
+	for plank in range(4):
+		var visual := MeshInstance3D.new()
+		visual.mesh = plank_mesh
+		visual.position = center + Vector3((plank - 1.5) * TILE_SIZE / 4.0, -0.066, 0.0)
+		$Visuals.add_child(visual)
+	var beam_material: Material = $Visuals/SupportBeamFront.get_active_material(0)
+	for z: float in [-0.76, 0.76]:
+		SurvivalMeshes.box($Visuals, Vector3(TILE_SIZE - 0.02, 0.17, 0.25), beam_material, center + Vector3(0, -0.19, z))
 	return true

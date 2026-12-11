@@ -13,6 +13,7 @@ uniform vec2 caldera_center;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_normal;
+varying float v_turf;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -54,6 +55,7 @@ float caustic_pattern(vec2 uv, float t) {
 void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world_normal = normalize((MODEL_NORMAL_MATRIX * NORMAL));
+	v_turf = COLOR.r;
 }
 
 void fragment() {
@@ -89,7 +91,12 @@ void fragment() {
 	float dry_rock = smoothstep(0.17, 0.45, slope + (n_detail - 0.5) * 0.15) * smoothstep(0.5, 3.3, v_world_pos.y);
 	vec3 beach_sand = mix(vec3(0.43, 0.34, 0.21), vec3(0.72, 0.60, 0.41),
 		n_macro * 0.62 + n_detail * 0.27 + sand_ripples * 0.11);
-	vec3 dry_ground = mix(beach_sand, vec3(0.33, 0.32, 0.29) * (0.85 + n_detail * 0.35), dry_rock);
+	float grass_border = smoothstep(0.21, 0.79, v_turf + (n_detail - 0.5) * 0.31);
+	float grain = value_noise(xz * 2.9);
+	vec3 grass = mix(vec3(0.115, 0.235, 0.070), vec3(0.315, 0.450, 0.146),
+		n_macro * 0.45 + n_detail * 0.35 + grain * 0.20);
+	vec3 dry_ground = mix(beach_sand, grass, grass_border);
+	dry_ground = mix(dry_ground, vec3(0.33, 0.32, 0.29) * (0.85 + n_detail * 0.35), dry_rock * 0.65);
 
 	ALBEDO = mix(base_col + caustic_color * caustics, dry_ground, dry_shore);
 	ROUGHNESS = mix(0.92, 0.78, rock_mask);

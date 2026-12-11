@@ -11,6 +11,27 @@ const ISLANDS: Array[Vector4] = [
 ]
 
 
+static func grass_coverage(point: Vector2, rolling: float) -> float:
+	var coverage: float = 0.0
+	for island: Vector4 in ISLANDS:
+		var radii := Vector2(island.z, island.w)
+		var shortest: float = minf(radii.x, radii.y)
+		if shortest < 8.0:
+			continue
+		var offset: Vector2 = point - Vector2(island.x, island.y)
+		if absf(offset.x) > radii.x or absf(offset.y) > radii.y:
+			continue
+		var distance: float = _shore_distance(offset / radii, rolling, island.z)
+		var inland: float = (1.0 - distance) * shortest
+		var beach_width: float = lerpf(1.55, 4.60, smoothstep(8.0, 50.0, shortest))
+		coverage = maxf(coverage, smoothstep(beach_width, beach_width + 2.4, inland))
+	return coverage
+
+
+static func _shore_distance(normalized: Vector2, rolling: float, radius: float) -> float:
+	return normalized.length() + rolling * 0.16 * smoothstep(5.0, 28.0, radius)
+
+
 static func height_at(point: Vector2, seabed: float, rolling: float, crags: float) -> float:
 	var height: float = seabed
 	for island: Vector4 in ISLANDS:
@@ -20,7 +41,7 @@ static func height_at(point: Vector2, seabed: float, rolling: float, crags: floa
 			continue
 		var normalized: Vector2 = offset / radii
 		var scale_factor: float = smoothstep(5.0, 28.0, radii.x)
-		var distance: float = normalized.length() + rolling * 0.16 * scale_factor
+		var distance: float = _shore_distance(normalized, rolling, island.z)
 		var beach: float = (1.0 - distance) * minf(6.0, radii.y * 0.46)
 		var plateau: float = 0.88 + 3.2 * scale_factor + crags * 0.22 * scale_factor
 		# Low shoulders give the large islands a varied silhouette and broad level ground.

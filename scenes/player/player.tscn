@@ -1,4 +1,4 @@
-[gd_scene load_steps=41 format=3 uid="uid://c8q2x4v9p1k3m"]
+[gd_scene load_steps=42 format=3 uid="uid://c8q2x4v9p1k3m"]
 
 [ext_resource type="Script" path="res://scripts/player/player.gd" id="1_player_script"]
 [ext_resource type="Script" path="res://scripts/ui/status_bars.gd" id="2_status_bars"]
@@ -8,6 +8,7 @@
 [ext_resource type="Script" path="res://scripts/player/first_person_arms.gd" id="6_arms"]
 [ext_resource type="Script" path="res://scripts/ui/chest_menu.gd" id="7_chest_menu"]
 [ext_resource type="PackedScene" path="res://scenes/items/stone_axe_model.tscn" id="8_axe"]
+[ext_resource type="PackedScene" path="res://scenes/items/stone_pickaxe_model.tscn" id="9_pickaxe"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
 radius = 0.38
@@ -162,7 +163,9 @@ material = SubResource("StandardMaterial3D_paddle_shaft")
 size = Vector3(0.035, 0.32, 0.04)
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_preview_valid"]
+render_priority = 1
 transparency = 1
+shading_mode = 0
 albedo_color = Color(0.2, 0.95, 0.4, 0.48)
 
 [sub_resource type="BoxMesh" id="BoxMesh_chest_preview"]
@@ -418,6 +421,12 @@ position = Vector3(0, -0.010, -0.068)
 rotation = Vector3(0.30, -0.96, 0.32)
 scale = Vector3(0.86, 0.86, 0.86)
 
+[node name="HeldPickaxe" parent="Head/Camera3D/FirstPersonRig/RightArm/RightHand" instance=ExtResource("9_pickaxe")]
+visible = false
+position = Vector3(0, -0.01, -0.068)
+rotation = Vector3(0.16, -0.76, 0.30)
+scale = Vector3(0.82, 0.82, 0.82)
+
 [node name="PaddleHolder" type="Node3D" parent="Head/Camera3D"]
 visible = false
 script = ExtResource("5_paddle_motion")
@@ -461,9 +470,10 @@ mesh = SubResource("BoxMesh_paddle_blade_side")
 position = Vector3(0, 1.01, 0)
 mesh = SubResource("BoxMesh_paddle_spine")
 
-[node name="ChestPreview" type="MeshInstance3D" parent="."]
+[node name="PlacementPreview" type="MeshInstance3D" parent="."]
 visible = false
 top_level = true
+cast_shadow = 0
 mesh = SubResource("BoxMesh_chest_preview")
 
 [node name="HUD" type="CanvasLayer" parent="."]
@@ -651,7 +661,12 @@ visible = false
 layout_mode = 2
 theme_override_constants/separation = 6
 
-[node name="Recipes" type="GridContainer" parent="HUD/InventoryMenu/Margin/VBox/Tabs/Craft"]
+[node name="RecipeScroll" type="ScrollContainer" parent="HUD/InventoryMenu/Margin/VBox/Tabs/Craft"]
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="Recipes" type="GridContainer" parent="HUD/InventoryMenu/Margin/VBox/Tabs/Craft/RecipeScroll"]
 layout_mode = 2
 theme_override_constants/h_separation = 10
 theme_override_constants/v_separation = 10

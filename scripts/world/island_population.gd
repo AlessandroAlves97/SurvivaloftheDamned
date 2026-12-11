@@ -4,7 +4,7 @@ const IslandRelief := preload("res://scripts/world/island_relief.gd")
 const IslandResource := preload("res://scripts/world/island_resource.gd")
 const PropMeshes := preload("res://scripts/world/island_prop_meshes.gd")
 
-enum Prop { TREE, FIBER, STONE, BOULDER, GRASS }
+enum Prop { TREE, FIBER, STONE, BOULDER, GRASS, MINEABLE_ROCK }
 
 var _meshes := PropMeshes.new()
 var _rock_shape: ConvexPolygonShape3D
@@ -21,6 +21,13 @@ func initialize(extent: float, height_at: Callable) -> void:
 	_rock_shape = _meshes.boulder.create_convex_shape()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 594042
+	var rock_rng := RandomNumberGenerator.new()
+	rock_rng.seed = 763421
+	var forest_rng := RandomNumberGenerator.new()
+	forest_rng.seed = 437229
+	var canopy := FastNoiseLite.new()
+	canopy.seed = 458311
+	canopy.frequency = 0.091
 	var first: Vector4 = IslandRelief.ISLANDS[0]
 	var islet := Vector2(first.x, first.y)
 	# The first shore teaches gathering without covering its landing area.
@@ -28,6 +35,7 @@ func initialize(extent: float, height_at: Callable) -> void:
 	_add_prop(Prop.FIBER, islet + Vector2(-0.65, 0.30), 0.85, 1.50)
 	_add_prop(Prop.FIBER, islet + Vector2(0.61, 1.08), 0.90, 0.80)
 	_add_prop(Prop.STONE, islet + Vector2(-1.26, -0.20), 0.83, 0.18)
+	_add_prop(Prop.STONE, islet + Vector2(-0.89, -1.03), 0.92, -0.46, false, 2)
 	_add_prop(Prop.BOULDER, islet + Vector2(1.35, -0.54), 0.42, 0.26)
 	for i in range(9):
 		_add_prop(Prop.GRASS, islet + Vector2.from_angle(i * 2.4) * (0.70 + i * 0.11), 0.68, i * 0.35)
@@ -41,6 +49,43 @@ func initialize(extent: float, height_at: Callable) -> void:
 		_scatter(island, Prop.FIBER, clampi(roundi(area / 130.0), 5, 37), 1.15, occupied, rng)
 		_scatter(island, Prop.STONE, clampi(roundi(area / 340.0), 2, 18), 0.85, occupied, rng)
 		_scatter_grass(island, clampi(roundi(area / 57.0), 10, 146), rng)
+		if minf(island.z, island.w) >= 8.0:
+			_scatter(island, Prop.MINEABLE_ROCK, clampi(roundi(area / 650.0), 1, 14), 3.3, occupied, rock_rng)
+		if island.z >= 26.0:
+			_grow_forest(island, mini(roundi(area / 56.0), 156), occupied, forest_rng, canopy)
+
+
+func _grow_forest(island: Vector4, quota: int, occupied: PackedVector2Array, rng: RandomNumberGenerator, canopy: FastNoiseLite) -> void:
+	var center := Vector2(island.x, island.y)
+	var radii := Vector2(island.z, island.w)
+	var trees: int = 0
+	for attempt in range(quota * 20):
+		var unit: Vector2 = Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * 0.89
+		if unit.x > 0.63 and absf(unit.y) < 0.14:
+			continue
+		var point: Vector2 = center + unit * radii
+		var cover: float = IslandRelief.grass_coverage(point, 0.0)
+		var density: float = smoothstep(-0.48, 0.35, canopy.get_noise_2dv(point))
+		if cover < 0.50 or rng.randf() > lerpf(0.18, 1.0, density):
+			continue
+		var height: float = _height_at.call(point.x, point.y)
+		var rise: float = absf(height - float(_height_at.call(point.x + 0.8, point.y + 0.45)))
+		if height < 0.85 or rise > 0.66 or not _has_clearance(point, occupied, 3.05):
+			continue
+		var size: float = rng.randf_range(0.82, 1.62)
+		var palm: bool = rng.randf() < lerpf(0.60, 0.24, cover)
+		_add_prop(Prop.TREE, point, size, rng.randf() * TAU, palm)
+		occupied.append(point)
+		trees += 1
+		for i in range(rng.randi_range(2, 5)):
+			var undergrowth: Vector2 = point + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.55, 2.7)
+			if i == 0 and rng.randf() < 0.46 and _has_clearance(undergrowth, occupied, 1.18):
+				_add_prop(Prop.FIBER, undergrowth, rng.randf_range(1.05, 1.72), rng.randf() * TAU)
+				occupied.append(undergrowth)
+			else:
+				_add_prop(Prop.GRASS, undergrowth, rng.randf_range(0.88, 1.59), rng.randf() * TAU)
+		if trees >= quota:
+			break
 
 
 func _scatter(island: Vector4, kind: Prop, count: int, gap: float, occupied: PackedVector2Array, rng: RandomNumberGenerator) -> void:
@@ -51,7 +96,7 @@ func _scatter(island: Vector4, kind: Prop, count: int, gap: float, occupied: Pac
 		var unit: Vector2 = Vector2.from_angle(rng.randf() * TAU) * (sqrt(rng.randf()) * 0.91)
 		if island.z > 45.0 and unit.length_squared() < 0.23 * 0.23:
 			continue
-		if (kind == Prop.TREE or kind == Prop.BOULDER) and unit.x > 0.63 and absf(unit.y) < 0.14:
+		if kind in [Prop.TREE, Prop.BOULDER, Prop.MINEABLE_ROCK] and unit.x > 0.63 and absf(unit.y) < 0.14:
 			continue
 		var point: Vector2 = center + unit * radii
 		var height: float = _height_at.call(point.x, point.y)
@@ -64,6 +109,8 @@ func _scatter(island: Vector4, kind: Prop, count: int, gap: float, occupied: Pac
 			size = rng.randf_range(0.80, 1.30)
 		elif kind == Prop.BOULDER:
 			size = rng.randf_range(0.93, 1.92)
+		elif kind == Prop.MINEABLE_ROCK:
+			size = rng.randf_range(2.0, 3.2)
 		_add_prop(kind, point, size, rng.randf() * TAU, palm)
 		occupied.append(point)
 		placed += 1
@@ -89,7 +136,7 @@ func _scatter_grass(island: Vector4, patch_count: int, rng: RandomNumberGenerato
 			_add_prop(Prop.GRASS, point, rng.randf_range(0.65, 1.24), rng.randf() * TAU)
 
 
-func _add_prop(kind: Prop, point: Vector2, size: float, yaw: float, palm: bool = false) -> void:
+func _add_prop(kind: Prop, point: Vector2, size: float, yaw: float, palm: bool = false, amount: int = 0) -> void:
 	var y: float = _height_at.call(point.x, point.y)
 	if y < 0.28:
 		return
@@ -97,7 +144,7 @@ func _add_prop(kind: Prop, point: Vector2, size: float, yaw: float, palm: bool =
 	if not _layout.has(key):
 		_layout[key] = []
 	var local := Vector3(point.x - key.x * _extent, y, point.y - key.y * _extent)
-	_layout[key].append({"id": _next_id, "kind": kind, "position": local, "size": size, "yaw": yaw, "palm": palm})
+	_layout[key].append({"id": _next_id, "kind": kind, "position": local, "size": size, "yaw": yaw, "palm": palm, "amount": amount})
 	_next_id += 1
 
 
@@ -115,48 +162,49 @@ func populate(chunk: Node3D, key: Vector2i) -> void:
 		var yaw: float = entry["yaw"]
 		if kind == Prop.GRASS:
 			grass.append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * size), position - Vector3.UP * 0.055))
-		elif kind == Prop.BOULDER:
-			_add_boulder(props, position, size, yaw)
 		else:
 			_add_resource(props, entry)
 	if not grass.is_empty():
 		_add_grass(props, grass)
 
 
-func _add_boulder(parent: Node3D, position: Vector3, size: float, yaw: float) -> void:
-	var rock := StaticBody3D.new()
-	rock.name = "Boulder"
-	rock.position = position
-	rock.rotation.y = yaw
-	rock.scale = Vector3.ONE * size
-	rock.add_child(_visual(_meshes.boulder))
-	var shape := CollisionShape3D.new()
-	shape.shape = _rock_shape
-	rock.add_child(shape)
-	parent.add_child(rock, true)
-
-
 func _add_resource(parent: Node3D, entry: Dictionary) -> void:
 	var kind: Prop = entry["kind"]
 	var id: int = entry["id"]
-	var default_hits: int = IslandResource.TREE_HITS if kind == Prop.TREE else 1
-	var remaining: int = _remaining_by_id.get(id, default_hits)
+	var resource_kind: IslandResource.Kind
+	match kind:
+		Prop.TREE: resource_kind = IslandResource.Kind.TREE
+		Prop.FIBER: resource_kind = IslandResource.Kind.FIBER
+		Prop.STONE: resource_kind = IslandResource.Kind.STONE
+		Prop.BOULDER, Prop.MINEABLE_ROCK: resource_kind = IslandResource.Kind.MINEABLE_ROCK
+		_: return
+	var size: float = entry["size"]
+	var is_rock: bool = resource_kind == IslandResource.Kind.MINEABLE_ROCK
+	var size_factor: float = 0.0
+	if kind == Prop.TREE:
+		size_factor = clampf(inverse_lerp(0.79, 1.62, size), 0.0, 1.0)
+	elif is_rock:
+		size_factor = clampf(inverse_lerp(0.42, 3.2, size), 0.0, 1.0)
+	var solid: bool = kind == Prop.TREE or is_rock
+	var total_hits: int = roundi(lerpf(4.0, 15.0, size_factor)) if solid else 1
+	var remaining: int = _remaining_by_id.get(id, total_hits)
 	if remaining == 0 and kind != Prop.TREE:
 		return
 	var prop := IslandResource.new()
-	prop.kind = kind as IslandResource.Kind
-	prop.name = "%s_%d" % [["Tree", "FiberPlant", "LooseStone"][kind], id]
+	prop.kind = resource_kind
+	prop.name = "%s_%d" % [["Tree", "FiberPlant", "LooseStone", "MineableRock"][resource_kind], id]
 	prop.position = entry["position"]
 	prop.rotation.y = entry["yaw"]
-	prop.scale = Vector3.ONE * float(entry["size"])
+	prop.scale = Vector3.ONE * size
+	prop.total_hits = total_hits
 	prop.remaining = remaining
-	prop.collision_layer = 3 if kind == Prop.TREE else 2
+	prop.collision_layer = 3 if solid else 2
 	prop.collision_mask = 0
 	prop.remaining_changed.connect(_remember.bind(id))
 	var collider := CollisionShape3D.new()
 	if kind == Prop.TREE:
 		var palm: bool = entry["palm"]
-		prop.amount = 4 if palm else 6
+		prop.amount = roundi(lerpf(4.0, 16.0, size_factor))
 		prop.standing = _visual(_meshes.palm if palm else _meshes.coastal_tree)
 		prop.standing.name = "StandingTree"
 		prop.standing.visible = remaining > 0
@@ -171,8 +219,16 @@ func _add_resource(parent: Node3D, entry: Dictionary) -> void:
 		collider.position = Vector3(0.093, trunk.height * 0.5, 0.025)
 		collider.shape = trunk
 		collider.disabled = remaining == 0
+	elif is_rock:
+		prop.amount = roundi(lerpf(2.0, 15.0, size_factor))
+		prop.standing = _visual(_meshes.mineable_boulder if kind == Prop.MINEABLE_ROCK else _meshes.boulder)
+		prop.add_child(prop.standing)
+		prop.rock_hull = _rock_shape
+		collider.shape = _rock_shape
 	else:
 		prop.amount = 2 if kind == Prop.FIBER else 1
+		if int(entry["amount"]) > 0:
+			prop.amount = int(entry["amount"])
 		prop.add_child(_visual(_meshes.fiber if kind == Prop.FIBER else _meshes.loose_stones))
 		var pickup := SphereShape3D.new()
 		pickup.radius = 0.42 if kind == Prop.FIBER else 0.33

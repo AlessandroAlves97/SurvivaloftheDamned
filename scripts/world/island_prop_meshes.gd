@@ -6,6 +6,7 @@ var palm: ArrayMesh
 var coastal_tree: ArrayMesh
 var stump: ArrayMesh
 var boulder: ArrayMesh
+var mineable_boulder: ArrayMesh
 var fiber: ArrayMesh
 var loose_stones: ArrayMesh
 var grass: ArrayMesh
@@ -31,6 +32,7 @@ func _init() -> void:
 	coastal_tree = _make_coastal_tree(stem, crown_piece, warm_bark)
 	stump = _make_stump(stem, bark)
 	boulder = _make_rock()
+	mineable_boulder = _make_rock(true)
 
 	var surface := _triangles()
 	for i in range(11):
@@ -113,7 +115,7 @@ func _make_stump(stem: CylinderMesh, bark: Material) -> ArrayMesh:
 	return surface.commit(mesh)
 
 
-func _make_rock() -> ArrayMesh:
+func _make_rock(mineable: bool = false) -> ArrayMesh:
 	var surface := _triangles()
 	var bottom := PackedVector3Array()
 	var waist := PackedVector3Array()
@@ -128,13 +130,19 @@ func _make_rock() -> ArrayMesh:
 	surface.set_smooth_group(-1)
 	for i in range(SIDES):
 		var next: int = (i + 1) % SIDES
+		if mineable:
+			surface.set_color(Color("434e55").lerp(Color("6f7b80"), (i % 4) / 3.0))
 		_add_triangle(surface, bottom[i], bottom[next], waist[i])
 		_add_triangle(surface, bottom[next], waist[next], waist[i])
+		if mineable:
+			surface.set_color(Color("63757c").lerp(Color("889790"), (i % 3) / 2.0))
 		_add_triangle(surface, waist[i], waist[next], top[i])
 		_add_triangle(surface, waist[next], top[next], top[i])
 		_add_triangle(surface, top[i], top[next], Vector3(-0.06, 0.68, 0.08))
 	surface.generate_normals()
-	surface.set_material(_material(Color("77766b")))
+	var material := _material(Color.WHITE if mineable else Color("77766b"))
+	material.vertex_color_use_as_albedo = mineable
+	surface.set_material(material)
 	return surface.commit()
 
 

@@ -170,16 +170,24 @@ func _build_chunk(key: Vector2i) -> void:
 
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
 	var row: int = CELLS + 1
 	vertices.resize(row * row)
 	normals.resize(row * row)
+	colors.resize(row * row)
 	indices.resize(CELLS * CELLS * 6)
 	for z in range(row):
 		for x in range(row):
 			var sample_index: int = (z + 1) * STRIDE + x + 1
 			var vertex_index: int = z * row + x
-			vertices[vertex_index] = Vector3(x * GRID_STEP, heights[sample_index], z * GRID_STEP)
+			var vertex := Vector3(x * GRID_STEP, heights[sample_index], z * GRID_STEP)
+			vertices[vertex_index] = vertex
+			var turf: float = 0.0
+			if vertex.y > 0.25:
+				var point: Vector2 = origin + Vector2(vertex.x, vertex.z)
+				turf = IslandRelief.grass_coverage(point, _noise.get_noise_2d(point.x, point.y))
+			colors[vertex_index] = Color(turf, 0.0, 0.0, 1.0)
 			normals[vertex_index] = Vector3(
 				heights[sample_index - 1] - heights[sample_index + 1], GRID_STEP * 2.0,
 				heights[sample_index - STRIDE] - heights[sample_index + STRIDE]
@@ -198,6 +206,7 @@ func _build_chunk(key: Vector2i) -> void:
 	data.resize(Mesh.ARRAY_MAX)
 	data[Mesh.ARRAY_VERTEX] = vertices
 	data[Mesh.ARRAY_NORMAL] = normals
+	data[Mesh.ARRAY_COLOR] = colors
 	data[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)

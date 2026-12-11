@@ -1,14 +1,17 @@
 extends StaticBody3D
 
-const AXE_HITS := 3
+const HarvestDebris := preload("res://scripts/effects/harvest_debris.gd")
+const STARTER_AXE_HITS := 8
+const CHEST_AXE_HITS := 12
 
 @export var max_capacity: int = 50
 @export var is_starter: bool = false
 var _contents: Dictionary[String, int] = {}
-var _axe_hits_left: int = AXE_HITS
+var _axe_hits_left: int
 
 
 func _ready() -> void:
+	_axe_hits_left = STARTER_AXE_HITS if is_starter else CHEST_AXE_HITS
 	add_to_group("interactable")
 	add_to_group("storage_chest")
 
@@ -60,24 +63,26 @@ func interact(player: Node) -> void:
 		player.open_chest_ui(self)
 
 
-func can_take_axe_hit() -> bool:
-	return is_starter and _axe_hits_left > 0
+func can_take_tool_hit(tool: String) -> bool:
+	return tool == "axe" and _axe_hits_left > 0
 
 
-func get_axe_prompt() -> String:
-	return "[E] Abrir baú   |   [Clique Esq.] Quebrar baú inicial"
+func get_tool_prompt() -> String:
+	return "[E] Abrir baú   |   [Clique Esq.] Quebrar baú"
 
 
-func hit_with_axe(player: Node) -> void:
-	if not can_take_axe_hit():
+func take_tool_hit(tool: String, player: Node, impact_point: Vector3) -> void:
+	if not can_take_tool_hit(tool):
 		return
 	_axe_hits_left -= 1
+	var final_blow: bool = _axe_hits_left == 0
+	HarvestDebris.scatter(get_parent(), HarvestDebris.wood_chip, impact_point,
+		9 if final_blow else 3, 0.26 if final_blow else 0.12, hash([name, _axe_hits_left]))
 	if _axe_hits_left > 0:
-		player.receive_resources({}, "Baú inicial · %d/%d golpes" % [AXE_HITS - _axe_hits_left, AXE_HITS])
 		return
 	var recovered: Dictionary = contents()
 	_contents.clear()
-	var feedback := "Baú inicial quebrado."
+	var feedback := "%s quebrado." % get_display_name()
 	if not recovered.is_empty():
 		feedback += " Itens recuperados no inventário."
 	player.receive_resources(recovered, feedback)

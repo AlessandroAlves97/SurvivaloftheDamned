@@ -19,7 +19,7 @@ var _recipe_ingredients: Dictionary[String, Dictionary] = {}
 @onready var _tabs: TabContainer = $Margin/VBox/Tabs
 @onready var _bag: VBoxContainer = $Margin/VBox/Tabs/Bag
 @onready var _inventory_grid: GridContainer = $Margin/VBox/Tabs/Bag/Slots
-@onready var _craft_grid: GridContainer = $Margin/VBox/Tabs/Craft/Recipes
+@onready var _craft_grid: GridContainer = $Margin/VBox/Tabs/Craft/RecipeScroll/Recipes
 @onready var _craft_feedback: Label = $Margin/VBox/Tabs/Craft/Feedback
 @onready var _close_button: Button = $Margin/VBox/CloseInvBtn
 
@@ -71,7 +71,7 @@ func refresh(inventory: Dictionary, hotbar: Array[String], active_index: int, in
 		var equipped_index: int = hotbar.find(item_id)
 		slot.set_item(item_id, str(count), str(equipped_index + 1) if equipped_index >= 0 else "")
 		slot.set_highlighted(item_id == _selected_item)
-		if item_id == "fish":
+		if item_id == "fish" or item_id == "cooked_fish":
 			slot.tooltip_text += "\nClique direito para comer."
 		bag_index += 1
 
@@ -128,19 +128,19 @@ func _build_recipes() -> void:
 		card.add_child(content)
 		var materials := HBoxContainer.new()
 		materials.alignment = BoxContainer.ALIGNMENT_CENTER
-		materials.add_theme_constant_override("separation", 6)
+		materials.add_theme_constant_override("separation", 5)
 		content.add_child(materials)
 
 		var ingredients := {}
 		for ingredient: String in Catalog.RECIPES[item_id]:
-			ingredients[ingredient] = _new_slot(materials, Vector2(49, 54))
+			ingredients[ingredient] = _new_slot(materials, Vector2(42, 54))
 		_recipe_ingredients[item_id] = ingredients
 
 		var arrow := Label.new()
 		arrow.text = "→"
 		arrow.modulate = Color(0.64, 0.79, 0.84)
 		materials.add_child(arrow)
-		var product := _new_slot(materials, Vector2(57, 54))
+		var product := _new_slot(materials, Vector2(52, 54))
 		product.set_item(item_id)
 		product.set_highlighted(true)
 

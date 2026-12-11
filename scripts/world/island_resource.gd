@@ -1,22 +1,27 @@
 extends StaticBody3D
 
-enum Kind { TREE, FIBER, STONE }
+const HarvestDebris := preload("res://scripts/effects/harvest_debris.gd")
+
+enum Kind { TREE, FIBER, STONE, MINEABLE_ROCK }
 
 signal remaining_changed(remaining: int)
 
-const TREE_HITS := 3
-
 var kind: Kind
 var amount: int
+var total_hits: int = 1
 var remaining: int
 var standing: MeshInstance3D
 var stump: MeshInstance3D
 var hit_shape: CollisionShape3D
+var rock_hull: ConvexPolygonShape3D
+var _shrink_tween: Tween
 
 
 func _ready() -> void:
 	if remaining > 0:
 		add_to_group("island_resource")
+	if kind == Kind.MINEABLE_ROCK and remaining < total_hits:
+		_shrink_rock(false)
 
 
 func get_interaction_prompt() -> String:
@@ -27,6 +32,8 @@ func get_interaction_prompt() -> String:
 			return "[E] Colher fibras"
 		Kind.STONE:
 			return "[E] Recolher pedra"
+		Kind.MINEABLE_ROCK:
+			return "Equipe a picareta para minerar a rocha"
 	return ""
 
 
@@ -37,7 +44,7 @@ func interact(player: Node) -> void:
 		Kind.FIBER:
 			_collect(player, "fiber", "+%d fibras vegetais" % amount)
 		Kind.STONE:
-			_collect(player, "stone", "+%d pedra" % amount)
+			_collect(player, "stone", "+%d %s" % [amount, "pedra" if amount == 1 else "pedras"])
 
 
 func _collect(player: Node, item_id: String, feedback: String) -> void:
@@ -47,24 +54,62 @@ func _collect(player: Node, item_id: String, feedback: String) -> void:
 	queue_free()
 
 
-func can_take_axe_hit() -> bool:
-	return kind == Kind.TREE and remaining > 0
+func can_take_tool_hit(tool: String) -> bool:
+	return remaining > 0 and ((kind == Kind.TREE and tool == "axe") or (kind == Kind.MINEABLE_ROCK and tool == "pickaxe"))
 
 
-func get_axe_prompt() -> String:
-	return "[Clique Esq.] Cortar árvore · %d/%d golpes" % [TREE_HITS - remaining, TREE_HITS]
+func get_tool_prompt() -> String:
+	return "[Clique Esq.] Cortar árvore" if kind == Kind.TREE else "[Clique Esq.] Minerar rocha"
 
 
-func hit_with_axe(player: Node3D) -> void:
-	if not can_take_axe_hit():
+func take_tool_hit(tool: String, player: Node3D, impact_point: Vector3) -> void:
+	if not can_take_tool_hit(tool):
 		return
 	remaining -= 1
 	remaining_changed.emit(remaining)
+	var seed_value: int = hash([name, remaining])
+	if kind == Kind.MINEABLE_ROCK:
+		var final_blow: bool = remaining == 0
+		var chip_size: float = lerpf(0.10, 0.20, scale.x / 3.2)
+		if final_blow:
+			impact_point = global_position + Vector3.UP * scale.y * 0.20
+		HarvestDebris.scatter(self, standing.mesh, impact_point, 7 if final_blow else 3, chip_size, seed_value)
+	else:
+		HarvestDebris.scatter(self, HarvestDebris.wood_chip, impact_point, 4, 0.13, seed_value)
 	if remaining > 0:
-		player.receive_resources({}, "Árvore · %d/%d golpes" % [TREE_HITS - remaining, TREE_HITS])
+		if kind == Kind.MINEABLE_ROCK:
+			_shrink_rock(true)
 		return
 	remove_from_group("island_resource")
 	hit_shape.set_deferred("disabled", true)
+	if kind == Kind.TREE:
+		_fell_tree(player)
+	else:
+		player.receive_resources({"stone": amount}, "Rocha quebrada. +%d pedras" % amount)
+		standing.hide()
+		create_tween().tween_callback(queue_free).set_delay(0.47)
+
+
+func _shrink_rock(animate: bool) -> void:
+	var integrity: float = float(remaining) / total_hits
+	var size: float = lerpf(0.38, 1.0, integrity)
+	var points: PackedVector3Array = rock_hull.points
+	for i in range(points.size()):
+		points[i] *= size
+	var hull := ConvexPolygonShape3D.new()
+	hull.points = points
+	if animate:
+		hit_shape.set_deferred("shape", hull)
+		if _shrink_tween:
+			_shrink_tween.kill()
+		_shrink_tween = create_tween()
+		_shrink_tween.tween_property(standing, "scale", Vector3.ONE * size, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	else:
+		hit_shape.shape = hull
+		standing.scale = Vector3.ONE * size
+
+
+func _fell_tree(player: Node3D) -> void:
 	stump.show()
 	player.receive_resources({"wood": amount}, "Árvore cortada. +%d madeiras" % amount)
 	var away: Vector3 = global_position - player.global_position

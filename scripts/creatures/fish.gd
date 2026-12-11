@@ -33,6 +33,7 @@ var _retarget_timer: float = 0.0
 var species: Species = Species.REEF
 var _habitat: Vector2
 var _seafloor: Node
+var _health: float = 24.0
 
 @onready var visuals: Node3D = $Visuals
 @onready var tail_pivot: Node3D = $Visuals/TailPivot
@@ -220,6 +221,15 @@ func get_interaction_prompt() -> String:
 
 
 func interact(player: Node) -> void:
-	if player.has_method("add_fish"):
+	if not is_queued_for_deletion() and is_instance_valid(player) and player.has_method("add_fish"):
 		player.add_fish(1)
 		queue_free()
+
+
+func receive_weapon_hit(damage: float, player: Node) -> void:
+	_health -= damage
+	if _health <= 0.0:
+		if is_instance_valid(player) and not player.get("is_dead"):
+			interact(player)
+		else:
+			queue_free()

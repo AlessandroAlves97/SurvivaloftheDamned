@@ -13,6 +13,7 @@ enum SharkState {
 @export var bite_damage: float = 34.0
 @export var bite_range: float = 2.45
 @export var water_level: float = 0.0
+@export var max_health: float = 120.0
 
 var state: SharkState = SharkState.PATROL_DEEP
 var patrol_center: Vector3 = Vector3.ZERO
@@ -28,6 +29,7 @@ var _bite_anim_timer: float = 0.0
 var _jaw_open_amount: float = 0.0
 
 @onready var visuals: Node3D = $Visuals
+@onready var health: float = max_health
 @onready var lower_jaw: Node3D = $Visuals/HeadGroup/LowerJawPivot
 @onready var tail_body_pivot: Node3D = $Visuals/TailBodyPivot
 @onready var caudal_fin_pivot: Node3D = $Visuals/TailBodyPivot/CaudalFinPivot
@@ -56,6 +58,20 @@ func trigger_player_hunt() -> void:
 		return
 	state = SharkState.HUNT_PLAYER
 	_state_timer = 28.0
+
+
+func receive_weapon_hit(damage: float, player: Node) -> void:
+	health -= damage
+	if health <= 0.0:
+		if is_instance_valid(player) and not player.get("is_dead"):
+			player.receive_resources({"fish": 3}, "Tubarão abatido. +3 peixes")
+		queue_free()
+	else:
+		if state == SharkState.RETREAT:
+			state = SharkState.PATROL_DEEP
+		trigger_player_hunt()
+		if is_instance_valid(player) and not player.get("is_dead"):
+			player.receive_resources({}, "Tubarão ferido.")
 
 
 func reset_to_deep_patrol() -> void:

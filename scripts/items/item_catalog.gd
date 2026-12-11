@@ -43,7 +43,7 @@ const ITEMS := {
 	},
 	"stone": {
 		"name": "Pedra",
-		"description": "Pedra solta encontrada nas ilhas. Pode ser lascada para formar a lâmina de uma ferramenta.",
+		"description": "Pedra recolhida nas ilhas ou extraída de rochas com a picareta. Serve para fabricar ferramentas.",
 		"icon": preload("res://assets/ui/items/stone.png"),
 	},
 	"axe": {
@@ -51,17 +51,58 @@ const ITEMS := {
 		"description": "Equipe na HotBar e use o clique esquerdo de perto para cortar árvores ou quebrar o baú inicial da jangada.",
 		"icon": preload("res://assets/ui/items/axe.png"),
 	},
+	"pickaxe": {
+		"name": "Picareta de pedra",
+		"description": "Cabeça de pedra lascada amarrada com fibras a um cabo de madeira. Equipe na HotBar e use o clique esquerdo de perto para minerar rochas grandes.",
+		"icon": preload("res://assets/ui/items/pickaxe.png"),
+	},
+	"deck_tile": {
+		"name": "Módulo de convés",
+		"description": "Amplia a jangada em 2,3 m por peça. Equipe, mire na água junto à borda do convés e clique para encaixar.",
+		"icon": preload("res://assets/ui/items/deck_tile.svg"),
+	},
+	"bed": {
+		"name": "Cama de fibras",
+		"description": "Instale em uma área livre do convés. Use E à noite para dormir até o amanhecer e recuperar vida.",
+		"icon": preload("res://assets/ui/items/bed.svg"),
+	},
+	"campfire": {
+		"name": "Fogueira",
+		"description": "Posicione no convés e use E com duas pedras no inventário para acender. Use E de novo para assar um peixe.",
+		"icon": preload("res://assets/ui/items/campfire.svg"),
+	},
+	"dagger": {
+		"name": "Adaga de pedra",
+		"description": "Lâmina improvisada de curto alcance. Use o clique esquerdo para golpear. Causa mais dano que a lança.",
+		"icon": preload("res://assets/ui/items/dagger.svg"),
+	},
+	"spear": {
+		"name": "Lança de pedra",
+		"description": "Use o clique esquerdo para estocar ou o direito para arremessar. Pressione E perto da lança parada para recolhê-la.",
+		"icon": preload("res://assets/ui/items/spear.svg"),
+	},
+	"cooked_fish": {
+		"name": "Peixe assado",
+		"description": "Peixe preparado na fogueira. Comer recupera 55 pontos de fome e 8 de vida.",
+		"icon": preload("res://assets/ui/items/cooked_fish.svg"),
+	},
 }
 
 const RECIPES := {
 	"axe": {"wood": 2, "fiber": 2, "stone": 1},
+	"pickaxe": {"wood": 3, "fiber": 2, "stone": 2},
 	"paddle": {"wood": 4},
 	"chest": {"wood": 6},
 	"water_bottle": {"wood": 2},
 	"fishing_rod": {"wood": 3, "fish": 1},
 	"helm": {"wood": 6},
+	"deck_tile": {"wood": 5, "fiber": 1},
+	"bed": {"wood": 5, "fiber": 4},
+	"campfire": {"wood": 4},
+	"dagger": {"wood": 1, "stone": 2, "fiber": 1},
+	"spear": {"wood": 3, "stone": 1, "fiber": 2},
 }
-const UNIQUE_CRAFTS := ["axe", "paddle", "water_bottle", "fishing_rod", "helm"]
+const UNIQUE_CRAFTS := ["axe", "pickaxe", "paddle", "water_bottle", "fishing_rod", "helm", "dagger"]
 
 
 static func can_craft(item_id: String, inventory: Dictionary, installed: Array[String]) -> bool:
