@@ -1,0 +1,21 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/structures/storage_chest.tscn" id="1_chest"]
+[ext_resource type="PackedScene" path="res://assets/models/raft/starter_nautical_chest.glb" id="2_model"]
+
+[node name="StarterStorageChest" instance=ExtResource("1_chest")]
+max_capacity = 25
+is_starter = true
+
+[node name="Body" parent="." index="1"]
+visible = false
+
+[node name="Lid" parent="." index="2"]
+visible = false
+
+[node name="Lock" parent="." index="3"]
+visible = false
+
+[node name="NavalChestModel" parent="." index="4" instance=ExtResource("2_model")]
+rotation = Vector3(0, -1.5707964, 0)
+scale = Vector3(0.87, 0.87, 0.87)

@@ -1,4 +1,4 @@
-[gd_scene load_steps=13 format=3 uid="uid://b9k4m2x7v5p1q"]
+[gd_scene load_steps=15 format=3 uid="uid://b9k4m2x7v5p1q"]
 
 [ext_resource type="Script" path="res://scripts/creatures/fish.gd" id="1_fish_script"]
 
@@ -54,6 +54,19 @@ radius = 0.026
 height = 0.052
 radial_segments = 12
 rings = 6
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_lure_stem"]
+material = SubResource("StandardMaterial3D_eye_pupil")
+top_radius = 0.012
+bottom_radius = 0.018
+height = 0.18
+radial_segments = 6
+
+[sub_resource type="SphereMesh" id="SphereMesh_lure"]
+radius = 0.052
+height = 0.104
+radial_segments = 10
+rings = 5
 
 [node name="Fish" type="StaticBody3D"]
 collision_layer = 2
@@ -123,3 +136,16 @@ mesh = SubResource("BoxMesh_tail_lobe")
 [node name="TailLower" type="MeshInstance3D" parent="Visuals/TailPivot"]
 transform = Transform3D(1, 0, 0, 0, 0.819152, 0.573576, 0, -0.573576, 0.819152, 0, -0.055, 0.085)
 mesh = SubResource("BoxMesh_tail_lobe")
+
+[node name="Lure" type="Node3D" parent="Visuals"]
+visible = false
+position = Vector3(0, 0.12, -0.20)
+
+[node name="Stalk" type="MeshInstance3D" parent="Visuals/Lure"]
+position = Vector3(0, 0.06, -0.055)
+rotation = Vector3(-0.69, 0, 0)
+mesh = SubResource("CylinderMesh_lure_stem")
+
+[node name="Light" type="MeshInstance3D" parent="Visuals/Lure"]
+position = Vector3(0, 0.12, -0.117)
+mesh = SubResource("SphereMesh_lure")

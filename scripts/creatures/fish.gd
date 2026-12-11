@@ -1,5 +1,23 @@
 extends StaticBody3D
 
+enum Species { REEF, FAN, SILVER, LANTERN }
+
+# Each range is measured downwards from the water surface.
+const DEPTH_RANGES: Array[Vector2] = [Vector2(1.8, 24), Vector2(3, 31), Vector2(16, 65), Vector2(42, 145)]
+const NAMES: Array[String] = ["Peixe-Recife", "Peixe-Leque", "Peixe-Prateado", "Peixe-Lanterna"]
+const BODY_COLORS: Array[Color] = [
+	Color(0.07, 0.55, 0.83), Color(0.96, 0.34, 0.13), Color(0.67, 0.79, 0.86), Color(0.08, 0.17, 0.28),
+]
+const ACCENT_COLORS: Array[Color] = [
+	Color(1.0, 0.82, 0.26), Color(1.0, 0.82, 0.50), Color(0.32, 0.46, 0.56), Color(0.13, 0.90, 0.81),
+]
+const BODY_SHAPES: Array[Vector3] = [
+	Vector3(0.52, 0.78, 1.55), Vector3(0.45, 1.52, 1.18), Vector3(0.55, 0.53, 2.25), Vector3(0.85, 0.86, 1.88),
+]
+
+static var _body_materials: Dictionary[int, StandardMaterial3D] = {}
+static var _accent_materials: Dictionary[int, StandardMaterial3D] = {}
+
 @export var swim_speed: float = 2.4
 @export var dart_speed: float = 4.6
 @export var turn_speed: float = 3.2
@@ -12,7 +30,9 @@ var _target_dir: Vector3 = Vector3.FORWARD
 var _current_speed: float = 2.4
 var _swim_cycle: float = 0.0
 var _retarget_timer: float = 0.0
-var _species_index: int = 0
+var species: Species = Species.REEF
+var _habitat: Vector2
+var _seafloor: Node
 
 @onready var visuals: Node3D = $Visuals
 @onready var tail_pivot: Node3D = $Visuals/TailPivot
@@ -33,81 +53,89 @@ func _ready() -> void:
 	_swim_cycle = randf() * TAU
 	_retarget_timer = randf_range(1.5, 4.0)
 	_pick_new_direction()
-	_apply_random_species_style()
+	_seafloor = get_tree().get_first_node_in_group("seafloor")
+	_apply_species_style()
+	for mesh: MeshInstance3D in visuals.find_children("*", "MeshInstance3D", true, false):
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func setup_fish(spawn_pos: Vector3, home_pos: Vector3, species_idx: int = -1) -> void:
 	global_position = spawn_pos
 	home_position = home_pos
-	if species_idx >= 0:
-		_species_index = species_idx
-	else:
-		_species_index = randi() % 4
-	if is_inside_tree():
-		_apply_random_species_style()
+	species = clampi(species_idx, 0, NAMES.size() - 1) as Species
+	_apply_species_style()
 
 
-func _apply_random_species_style() -> void:
-	var presets: Array[Dictionary] = [
-		{
-			"name": "Peixe-Recife",
-			"body": Color(0.10, 0.58, 0.85),
-			"accent": Color(0.98, 0.82, 0.18),
-			"emission": Color(0.0, 0.0, 0.0),
-			"scale": Vector3(1.0, 1.0, 1.0)
-		},
-		{
-			"name": "Peixe-Coral",
-			"body": Color(0.95, 0.42, 0.14),
-			"accent": Color(0.98, 0.94, 0.88),
-			"emission": Color(0.0, 0.0, 0.0),
-			"scale": Vector3(0.92, 0.95, 0.92)
-		},
-		{
-			"name": "Peixe-Prateado",
-			"body": Color(0.62, 0.75, 0.84),
-			"accent": Color(0.24, 0.46, 0.62),
-			"emission": Color(0.0, 0.0, 0.0),
-			"scale": Vector3(1.12, 0.90, 1.15)
-		},
-		{
-			"name": "Peixe-Luminescente",
-			"body": Color(0.08, 0.32, 0.48),
-			"accent": Color(0.22, 0.96, 0.88),
-			"emission": Color(0.12, 0.78, 0.72),
-			"scale": Vector3(0.96, 1.02, 0.98)
-		}
-	]
+static func species_for_depth(depth: float, shallow_variant: bool) -> Species:
+	if depth >= 48.0:
+		return Species.LANTERN
+	if depth >= 24.0:
+		return Species.SILVER if depth >= 31.0 or not shallow_variant else Species.FAN
+	return Species.FAN if shallow_variant and depth >= 3.0 else Species.REEF
 
-	var preset: Dictionary = presets[_species_index % presets.size()]
-	species_name = str(preset["name"])
-	if visuals:
-		visuals.scale = preset["scale"]
 
-	var body_mat := StandardMaterial3D.new()
-	body_mat.albedo_color = preset["body"]
-	body_mat.roughness = 0.28
-	body_mat.metallic = 0.25
+func _apply_species_style() -> void:
+	species_name = NAMES[species]
+	_habitat = DEPTH_RANGES[species]
+	if not _body_materials.has(species):
+		var body := StandardMaterial3D.new()
+		body.albedo_color = BODY_COLORS[species]
+		body.roughness = 0.42
+		body.metallic = 0.32 if species == Species.SILVER else 0.08
+		_body_materials[species] = body
+		var accent := StandardMaterial3D.new()
+		accent.albedo_color = ACCENT_COLORS[species]
+		accent.roughness = 0.52
+		if species == Species.LANTERN:
+			accent.emission_enabled = true
+			accent.emission = ACCENT_COLORS[species]
+			accent.emission_energy_multiplier = 0.82
+		_accent_materials[species] = accent
+	body_mesh.material_override = _body_materials[species]
+	body_mesh.scale = BODY_SHAPES[species]
+	var accent: StandardMaterial3D = _accent_materials[species]
+	stripe_mesh.material_override = accent
+	stripe_mesh.scale = body_mesh.scale * Vector3(1.02, 1.02, 0.27)
+	dorsal_mesh.material_override = accent
+	$Visuals/VentralFin.material_override = accent
+	$Visuals/LeftPectoralFin/Mesh.material_override = accent
+	$Visuals/RightPectoralFin/Mesh.material_override = accent
+	tail_upper.material_override = accent
+	tail_lower.material_override = accent
+	var tail_span: float = 1.0
+	var dorsal_height: float = 1.0
+	var fin_length: float = 1.0
+	match species:
+		Species.FAN:
+			tail_span = 1.45
+			dorsal_height = 1.90
+			fin_length = 0.70
+		Species.SILVER:
+			tail_span = 0.88
+			dorsal_height = 0.65
+			fin_length = 1.50
+		Species.LANTERN:
+			tail_span = 0.67
+			dorsal_height = 0.52
+			fin_length = 0.90
+	dorsal_mesh.position.y = body_mesh.scale.y * 0.16
+	dorsal_mesh.scale = Vector3(1.0, dorsal_height, fin_length)
+	$Visuals/VentralFin.position.y = -body_mesh.scale.y * 0.14
+	tail_pivot.position.z = body_mesh.scale.z * 0.15
+	tail_upper.position.y = 0.055 * tail_span
+	tail_lower.position.y = -0.055 * tail_span
+	tail_upper.scale = Vector3(1.0, tail_span, fin_length)
+	tail_lower.scale = tail_upper.scale
+	for side: int in [-1, 1]:
+		var eye: MeshInstance3D = $Visuals/LeftEye if side < 0 else $Visuals/RightEye
+		eye.position = Vector3(side * body_mesh.scale.x * 0.141, body_mesh.scale.y * 0.046, -body_mesh.scale.z * 0.10)
+		eye.scale = Vector3.ONE * (1.37 if species == Species.LANTERN else 1.0)
+	$Visuals/Lure.visible = species == Species.LANTERN
+	$Visuals/Lure/Light.material_override = accent
 
-	var accent_mat := StandardMaterial3D.new()
-	accent_mat.albedo_color = preset["accent"]
-	accent_mat.roughness = 0.35
-	var em: Color = preset["emission"]
-	if em.r > 0.01 or em.g > 0.01 or em.b > 0.01:
-		accent_mat.emission_enabled = true
-		accent_mat.emission = em
-		accent_mat.emission_energy_multiplier = 1.6
 
-	if body_mesh:
-		body_mesh.material_override = body_mat
-	if stripe_mesh:
-		stripe_mesh.material_override = accent_mat
-	if dorsal_mesh:
-		dorsal_mesh.material_override = accent_mat
-	if tail_upper:
-		tail_upper.material_override = accent_mat
-	if tail_lower:
-		tail_lower.material_override = accent_mat
+func _floor_at(point: Vector3) -> float:
+	return float(_seafloor.call("get_seafloor_height", point.x, point.z)) if is_instance_valid(_seafloor) else -145.0
 
 
 func _process(delta: float) -> void:
@@ -126,16 +154,8 @@ func _process(delta: float) -> void:
 			_target_dir = (_target_dir.lerp(away, 0.35)).normalized()
 			target_spd = dart_speed
 
-	# Mantém dentro dos limites seguros de profundidade (entre a superfície e o relevo do fundo)
-	var min_y: float = -24.0
-	var seafloor := get_tree().get_first_node_in_group("seafloor")
-	if seafloor and seafloor.has_method("get_seafloor_height"):
-		min_y = float(seafloor.call("get_seafloor_height", global_position.x, global_position.z)) + 1.15
-
-	var max_y: float = water_level - 1.15
-	if max_y <= min_y + 0.5:
-		max_y = min_y + 0.5
-
+	var min_y: float = maxf(water_level - _habitat.y, _floor_at(global_position) + 0.85)
+	var max_y: float = water_level - _habitat.x
 	if global_position.y > max_y:
 		_target_dir.y = -absf(_target_dir.y) - 0.35
 		_target_dir = _target_dir.normalized()
@@ -155,8 +175,15 @@ func _process(delta: float) -> void:
 	new_forward.y = clampf(new_forward.y, -0.45, 0.45)
 	new_forward = new_forward.normalized()
 
-	global_position += new_forward * _current_speed * delta
-	global_position.y = clampf(global_position.y, min_y - 0.3, water_level - 0.65)
+	var next: Vector3 = global_position + new_forward * _current_speed * delta
+	var next_floor: float = maxf(water_level - _habitat.y, _floor_at(next) + 0.85)
+	if next_floor <= max_y and next_floor <= global_position.y + 0.55:
+		next.y = clampf(next.y, next_floor, max_y)
+		global_position = next
+	else:
+		# Turn back before reaching a beach or swimming through a rock shelf.
+		_target_dir = to_home.normalized() if to_home.length_squared() > 0.4 else -new_forward
+		_retarget_timer = maxf(_retarget_timer, 0.8)
 
 	if new_forward.length_squared() > 0.001 and absf(new_forward.dot(Vector3.UP)) < 0.98:
 		look_at(global_position + new_forward, Vector3.UP)

@@ -1,4 +1,4 @@
-[gd_scene load_steps=21 format=3 uid="uid://d8r3n5v7k2m4p"]
+[gd_scene load_steps=22 format=3 uid="uid://d8r3n5v7k2m4p"]
 
 [ext_resource type="Script" path="res://scripts/creatures/great_white_shark.gd" id="1_shark_script"]
 
@@ -116,8 +116,21 @@ material = SubResource("StandardMaterial3D_shark_dorsal")
 left_to_right = 0.12
 size = Vector3(0.07, 0.96, 0.56)
 
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_shark"]
+radius = 0.7
+height = 4.6
+
 [node name="GreatWhiteShark" type="Node3D"]
 script = ExtResource("1_shark_script")
+
+[node name="AttackTarget" type="Area3D" parent="."]
+collision_layer = 8
+collision_mask = 0
+monitoring = false
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="AttackTarget"]
+rotation = Vector3(1.570796, 0, 0)
+shape = SubResource("CapsuleShape3D_shark")
 
 [node name="Visuals" type="Node3D" parent="."]
 

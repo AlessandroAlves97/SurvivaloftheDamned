@@ -1,0 +1,52 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Shader" path="res://shaders/raft_sail.gdshader" id="1_cloth"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_sail"]
+shader = ExtResource("1_cloth")
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_yard"]
+albedo_color = Color(0.36, 0.22, 0.11, 1)
+roughness = 0.9
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_canvas"]
+albedo_color = Color(0.77, 0.66, 0.49, 1)
+roughness = 0.97
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_yard"]
+material = SubResource("StandardMaterial3D_yard")
+top_radius = 0.06
+bottom_radius = 0.06
+height = 2.8
+radial_segments = 10
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_rolled"]
+material = SubResource("StandardMaterial3D_canvas")
+top_radius = 0.12
+bottom_radius = 0.12
+height = 2.46
+radial_segments = 12
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_canvas"]
+material = SubResource("ShaderMaterial_sail")
+size = Vector2(2.5, 1.62)
+subdivide_width = 20
+subdivide_depth = 12
+orientation = 2
+
+[node name="Sail" type="Node3D"]
+
+[node name="Yard" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.86, -0.10)
+rotation = Vector3(0, 0, 1.570796)
+mesh = SubResource("CylinderMesh_yard")
+
+[node name="RaisedCloth" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.01, -0.13)
+mesh = SubResource("PlaneMesh_canvas")
+
+[node name="FurledCloth" type="MeshInstance3D" parent="."]
+visible = false
+position = Vector3(0, 0.76, -0.10)
+rotation = Vector3(0, 0, 1.570796)
+mesh = SubResource("CylinderMesh_rolled")

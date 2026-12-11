@@ -4,29 +4,37 @@ extends Node3D
 @export var max_floating_wood: int = 7
 @export var wood_spawn_interval: float = 8.5
 @export var max_fish: int = 28
-@export var fish_spawn_interval: float = 5.0
+@export var fish_spawn_interval: float = 2.5
 @export var shark_count: int = 3
-@export var shark_hunt_interval: float = 18.0
+
+@export_group("Ciclo Dia/Noite")
+@export var night_fog_density: float = 0.004
+@export var night_water_fog: Color = Color(0.01, 0.04, 0.10, 1)
 
 const FLOATING_WOOD_SCENE := preload("res://scenes/items/floating_wood.tscn")
 const FISH_SCENE := preload("res://scenes/creatures/fish.tscn")
 const SHARK_SCENE := preload("res://scenes/creatures/great_white_shark.tscn")
+const Fish := preload("res://scripts/creatures/fish.gd")
+const GreatWhiteShark := preload("res://scripts/creatures/great_white_shark.gd")
+const DayNightCycle := preload("res://scripts/world/day_night_cycle.gd")
+const SeaFloor := preload("res://scripts/world/seafloor_generator.gd")
 
 @onready var world_env: WorldEnvironment = $WorldEnvironment
 @onready var player: CharacterBody3D = $Player
 @onready var ocean_mesh: MeshInstance3D = $OceanSurface
 @onready var floating_debris_container: Node3D = $FloatingDebris
-@onready var sea_floor: Node3D = $SeaFloor
+@onready var sea_floor: SeaFloor = $SeaFloor
+@onready var day_night: DayNightCycle = $DayNightCycle
+@onready var shark_hunt_timer: Timer = $SharkHuntTimer
 
-var _was_underwater: bool = false
 var _spawn_timer: float = 0.0
 var _fish_spawn_timer: float = 0.0
-var _shark_hunt_timer: float = 6.0
 var _fish_container: Node3D = null
 
 
 func _ready() -> void:
-	_apply_atmosphere(false)
+	_apply_atmosphere(water_level, day_night.night_factor)
+	shark_hunt_timer.timeout.connect(_start_periodic_shark_hunt)
 	_fish_container = Node3D.new()
 	_fish_container.name = "MarineLifeContainer"
 	add_child(_fish_container)
@@ -35,6 +43,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	day_night.advance(delta)
 	if not player:
 		return
 
@@ -42,24 +51,21 @@ func _process(delta: float) -> void:
 	if ocean_mesh:
 		ocean_mesh.global_position.x = snappedf(player.global_position.x, 31.4159)
 		ocean_mesh.global_position.z = snappedf(player.global_position.z, 31.4159)
+	sea_floor.update_exploration(player.global_position, 1.0 - day_night.night_factor)
 
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if cam:
-		var is_underwater: bool = cam.global_position.y < water_level
-		if is_underwater != _was_underwater:
-			_was_underwater = is_underwater
-			_apply_atmosphere(is_underwater)
+		_apply_atmosphere(cam.global_position.y, day_night.night_factor)
 
 	_process_wood_spawner(delta)
 	_process_fish_spawner(delta)
-	_process_shark_director(delta)
 
 
 func _spawn_sharks() -> void:
 	var radii: Array[float] = [22.0, 32.0, 42.0]
 	var depths: Array[float] = [-11.5, -15.5, -18.5]
 	for i in range(shark_count):
-		var shark := SHARK_SCENE.instantiate() as Node3D
+		var shark := SHARK_SCENE.instantiate() as GreatWhiteShark
 		var angle: float = float(i) * (TAU / float(maxi(shark_count, 1))) + 0.6
 		var rad: float = radii[i % radii.size()]
 		var dep: float = depths[i % depths.size()]
@@ -68,32 +74,33 @@ func _spawn_sharks() -> void:
 			_fish_container.add_child(shark)
 		else:
 			add_child(shark)
-		if shark.has_method("setup_shark"):
-			shark.call("setup_shark", pos, rad, dep)
+		shark.setup_shark(pos, rad, dep)
 
 
-func _process_shark_director(delta: float) -> void:
-	if player.get("is_dead"):
-		return
-	var speed_mult: float = 1.85 if bool(player.get("is_swimming")) else 1.0
-	_shark_hunt_timer += delta * speed_mult
-	if _shark_hunt_timer < shark_hunt_interval:
-		return
-	_shark_hunt_timer = 0.0
-
-	var sharks := get_tree().get_nodes_in_group("shark")
-	if sharks.is_empty():
+func _start_periodic_shark_hunt() -> void:
+	if not player or player.get("is_dead"):
 		return
 
-	# Escolhe um dos tubarões para subir das profundezas e vir atrás do jogador (estilo Raft)
-	var chosen: Node = sharks[randi() % sharks.size()]
-	if chosen and chosen.has_method("trigger_player_hunt"):
-		chosen.call("trigger_player_hunt", randf_range(15.0, 22.0))
+	var nearest_shark: GreatWhiteShark
+	var nearest_distance: float = INF
+	for shark: GreatWhiteShark in get_tree().get_nodes_in_group("shark"):
+		if shark.state != GreatWhiteShark.SharkState.PATROL_DEEP:
+			return
+		var distance: float = shark.global_position.distance_squared_to(player.global_position)
+		if distance < nearest_distance:
+			nearest_distance = distance
+			nearest_shark = shark
+
+	if nearest_shark:
+		nearest_shark.trigger_player_hunt()
 
 
 func _spawn_initial_fish_population() -> void:
-	for i in range(max_fish):
-		_spawn_single_fish(true, i)
+	var remaining: int = max_fish
+	for school in range(6):
+		if remaining <= 0:
+			break
+		remaining -= _spawn_school(mini(remaining, 5), true)
 
 
 func _process_fish_spawner(delta: float) -> void:
@@ -102,62 +109,52 @@ func _process_fish_spawner(delta: float) -> void:
 		return
 	_fish_spawn_timer = 0.0
 
-	var all_fish := get_tree().get_nodes_in_group("fish")
-	for f in all_fish:
-		if f is Node3D and f.global_position.distance_to(player.global_position) > 95.0:
-			f.queue_free()
+	var retained: int = 0
+	for fish: Fish in get_tree().get_nodes_in_group("fish"):
+		var position: Vector3 = fish.global_position
+		if position.distance_to(player.global_position) > 78.0 or absf(position.y - player.global_position.y) > 31.0:
+			fish.queue_free()
+		else:
+			retained += 1
+	if retained < max_fish:
+		_spawn_school(mini(max_fish - retained, randi_range(3, 6)), false)
 
-	all_fish = get_tree().get_nodes_in_group("fish")
-	if all_fish.size() >= max_fish:
-		return
 
-	_spawn_single_fish(false, randi() % 4)
-
-
-func _spawn_single_fish(initial: bool, idx: int) -> void:
-	if not player:
-		return
-	var fish_inst := FISH_SCENE.instantiate() as Node3D
-	var angle: float = randf() * TAU
-	var dist: float = randf_range(5.0, 48.0) if initial else randf_range(12.0, 42.0)
-
-	var center_xz := Vector2(player.global_position.x, player.global_position.z)
-	if initial and idx < 8:
-		# Posiciona parte dos cardumes perto das cavernas submarinas
-		var cave_centers: Array[Vector2] = [
-			Vector2(-18.0, -20.0),
-			Vector2(25.0, -16.0),
-			Vector2(14.0, 22.0),
-			Vector2(-26.0, 18.0)
-		]
-		center_xz = cave_centers[idx % cave_centers.size()]
-		dist = randf_range(2.0, 10.0)
-
-	var wx: float = center_xz.x + cos(angle) * dist
-	var wz: float = center_xz.y + sin(angle) * dist
-
-	var floor_y: float = -20.0
-	if sea_floor and sea_floor.has_method("get_seafloor_height"):
-		floor_y = float(sea_floor.call("get_seafloor_height", wx, wz))
-
-	var min_depth_y: float = floor_y + 1.5
-	var max_depth_y: float = water_level - 1.8
-	if max_depth_y <= min_depth_y:
-		max_depth_y = min_depth_y + 1.0
-
-	var wy: float = randf_range(min_depth_y, max_depth_y)
-	var spawn_pos := Vector3(wx, wy, wz)
-
-	if _fish_container:
-		_fish_container.add_child(fish_inst)
-	else:
-		add_child(fish_inst)
-
-	if fish_inst.has_method("setup_fish"):
-		var species_idx: int = 3 if (initial and idx < 8) else (idx % 4)
-		fish_inst.call("setup_fish", spawn_pos, spawn_pos, species_idx)
-	else:
-		fish_inst.global_position = spawn_pos
+func _spawn_school(count: int, initial: bool) -> int:
+	var focus := Vector2(player.global_position.x, player.global_position.z)
+	var view_y: float = minf(player.global_position.y, water_level - 5.0)
+	for attempt in range(14):
+		var distance: float = randf_range(7.0, 31.0 if initial else 37.0)
+		var center: Vector2 = focus + Vector2.from_angle(randf() * TAU) * distance
+		if not sea_floor.has_terrain_at(center):
+			continue
+		var top: float = minf(water_level - 2.0, view_y + 7.0)
+		var bottom: float = maxf(view_y - 13.0, sea_floor.get_seafloor_height(center.x, center.y) + 2.0)
+		if top - bottom < 1.8:
+			continue
+		var y: float = randf_range(bottom, top)
+		var species: Fish.Species = Fish.species_for_depth(water_level - y, randf() < 0.46)
+		var depth_band: Vector2 = Fish.DEPTH_RANGES[species]
+		var home := Vector3(center.x, y, center.y)
+		var spawned: int = 0
+		for i in range(count):
+			var point: Vector2 = center + Vector2.from_angle(randf() * TAU) * randf_range(0.3, 2.75)
+			var spawn_bottom: float = maxf(sea_floor.get_seafloor_height(point.x, point.y) + 1.2, water_level - depth_band.y)
+			var spawn_top: float = water_level - depth_band.x
+			if spawn_bottom > spawn_top or not sea_floor.has_terrain_at(point):
+				continue
+			var spawn := Vector3(point.x, clampf(y + randf_range(-0.9, 0.9), spawn_bottom, spawn_top), point.y)
+			var fish := FISH_SCENE.instantiate() as Fish
+			fish.species = species
+			fish.water_level = water_level
+			fish.roam_radius = 7.0
+			fish.home_position = home
+			fish.position = _fish_container.to_local(spawn)
+			_fish_container.add_child(fish)
+			spawned += 1
+		if spawned > 0:
+			return spawned
+	return 0
 
 
 func _process_wood_spawner(delta: float) -> void:
@@ -177,7 +174,6 @@ func _process_wood_spawner(delta: float) -> void:
 		return
 
 	# Spawna um novo pedaço de madeira a uma distância moderada (14m a 30m)
-	var wood_instance := FLOATING_WOOD_SCENE.instantiate() as Node3D
 	var angle: float = randf() * TAU
 	var dist: float = randf_range(14.0, 30.0)
 	var spawn_pos := Vector3(
@@ -185,6 +181,9 @@ func _process_wood_spawner(delta: float) -> void:
 		water_level,
 		player.global_position.z + sin(angle) * dist
 	)
+	if sea_floor.get_seafloor_height(spawn_pos.x, spawn_pos.z) > water_level - 0.30:
+		return
+	var wood_instance := FLOATING_WOOD_SCENE.instantiate() as Node3D
 	if floating_debris_container:
 		floating_debris_container.add_child(wood_instance)
 	else:
@@ -193,22 +192,32 @@ func _process_wood_spawner(delta: float) -> void:
 	wood_instance.rotation.y = randf() * TAU
 
 
-func _apply_atmosphere(underwater: bool) -> void:
+func _apply_atmosphere(camera_height: float, night_factor: float) -> void:
 	if not world_env or not world_env.environment:
 		return
 
 	var env: Environment = world_env.environment
-	if underwater:
-		env.fog_enabled = true
-		env.fog_light_color = Color(0.04, 0.28, 0.40)
-		env.fog_density = 0.019
-		env.fog_sky_affect = 0.85
-		env.ambient_light_color = Color(0.08, 0.38, 0.52)
-		env.ambient_light_energy = 0.95
+	env.fog_enabled = true
+
+	var depth: float = water_level - camera_height
+	if depth > 0.0:
+		var twilight: float = smoothstep(9.0, 58.0, depth)
+		var abyss: float = smoothstep(52.0, 125.0, depth)
+		var fog_col: Color = Color(0.075, 0.34, 0.42).lerp(Color(0.047, 0.15, 0.26), twilight)
+		fog_col = fog_col.lerp(Color(0.028, 0.047, 0.12), abyss)
+		var amb_col: Color = Color(0.27, 0.53, 0.57).lerp(Color(0.14, 0.25, 0.38), twilight)
+		amb_col = amb_col.lerp(Color(0.09, 0.12, 0.24), abyss)
+		env.fog_light_color = fog_col.lerp(night_water_fog, night_factor * (1.0 - abyss * 0.55))
+		env.fog_density = lerpf(0.016, 0.029, twilight) + night_factor * 0.003
+		env.fog_sky_affect = lerpf(0.85, 0.95, night_factor)
+		env.ambient_light_color = amb_col.lerp(amb_col * 0.48, night_factor)
+		env.ambient_light_energy = lerpf(0.96, 0.57, twilight) * lerpf(1.0, 0.65, night_factor)
 	else:
-		env.fog_enabled = true
-		env.fog_light_color = Color(0.62, 0.78, 0.88)
-		env.fog_density = 0.0008
-		env.fog_sky_affect = 0.25
-		env.ambient_light_color = Color(0.75, 0.85, 0.95)
-		env.ambient_light_energy = 0.5
+		# Superfície: transição suave entre céu diurno e noturno
+		var fog_col: Color = Color(0.62, 0.78, 0.88).lerp(Color(0.05, 0.06, 0.12), night_factor)
+		var amb_col: Color = Color(0.75, 0.85, 0.95).lerp(Color(0.40, 0.45, 0.56), night_factor)
+		env.fog_light_color = fog_col
+		env.fog_density = lerpf(0.0008, night_fog_density, night_factor)
+		env.fog_sky_affect = lerpf(0.25, 0.45, night_factor)
+		env.ambient_light_color = amb_col
+		env.ambient_light_energy = lerpf(0.5, 0.30, night_factor)

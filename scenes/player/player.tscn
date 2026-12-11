@@ -1,6 +1,13 @@
-[gd_scene load_steps=32 format=3 uid="uid://c8q2x4v9p1k3m"]
+[gd_scene load_steps=41 format=3 uid="uid://c8q2x4v9p1k3m"]
 
 [ext_resource type="Script" path="res://scripts/player/player.gd" id="1_player_script"]
+[ext_resource type="Script" path="res://scripts/ui/status_bars.gd" id="2_status_bars"]
+[ext_resource type="Script" path="res://scripts/effects/bubbles.gd" id="3_bubbles"]
+[ext_resource type="Script" path="res://scripts/ui/inventory_menu.gd" id="4_inventory_menu"]
+[ext_resource type="Script" path="res://scripts/player/paddle_motion.gd" id="5_paddle_motion"]
+[ext_resource type="Script" path="res://scripts/player/first_person_arms.gd" id="6_arms"]
+[ext_resource type="Script" path="res://scripts/ui/chest_menu.gd" id="7_chest_menu"]
+[ext_resource type="PackedScene" path="res://scenes/items/stone_axe_model.tscn" id="8_axe"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
 radius = 0.38
@@ -128,7 +135,7 @@ height = 0.041
 material = SubResource("StandardMaterial3D_paddle_shaft")
 top_radius = 0.022
 bottom_radius = 0.026
-height = 1.25
+height = 1.64
 
 [sub_resource type="CylinderMesh" id="CylinderMesh_paddle_grip"]
 material = SubResource("StandardMaterial3D_paddle_shaft")
@@ -186,6 +193,17 @@ corner_radius_top_right = 8
 corner_radius_bottom_right = 8
 corner_radius_bottom_left = 8
 
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_inventory_tab"]
+content_margin_left = 20.0
+content_margin_top = 7.0
+content_margin_right = 20.0
+content_margin_bottom = 7.0
+bg_color = Color(0.10, 0.20, 0.26, 1)
+border_width_bottom = 2
+border_color = Color(0.88, 0.72, 0.40, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+
 [node name="Player" type="CharacterBody3D"]
 process_mode = 3
 floor_max_angle = 0.872665
@@ -208,7 +226,21 @@ far = 2000.0
 target_position = Vector3(0, 0, -3.8)
 collision_mask = 3
 
+[node name="SharkAttackRay" type="RayCast3D" parent="Head/Camera3D"]
+target_position = Vector3(0, 0, -2.5)
+collision_mask = 9
+hit_from_inside = true
+collide_with_areas = true
+
+[node name="Bubbles" type="CPUParticles3D" parent="Head/Camera3D"]
+position = Vector3(0.16, -0.22, -0.65)
+visible = false
+cast_shadow = 0
+emitting = false
+script = ExtResource("3_bubbles")
+
 [node name="FirstPersonRig" type="Node3D" parent="Head/Camera3D"]
+script = ExtResource("6_arms")
 
 [node name="LeftArm" type="Node3D" parent="Head/Camera3D/FirstPersonRig"]
 transform = Transform3D(0.829038, -0.194114, -0.524005, 0.0871557, 0.976296, -0.198267, 0.552264, 0.0958458, 0.828141, -0.26, -0.29, -0.32)
@@ -380,14 +412,29 @@ mesh = SubResource("BoxMesh_held_wood_bark")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.012, 0, -0.16)
 mesh = SubResource("CylinderMesh_held_wood_knot")
 
+[node name="HeldAxe" parent="Head/Camera3D/FirstPersonRig/RightArm/RightHand" instance=ExtResource("8_axe")]
+visible = false
+position = Vector3(0, -0.010, -0.068)
+rotation = Vector3(0.30, -0.96, 0.32)
+scale = Vector3(0.86, 0.86, 0.86)
+
 [node name="PaddleHolder" type="Node3D" parent="Head/Camera3D"]
 visible = false
-transform = Transform3D(0.939693, 0.116978, -0.321394, 0, 0.939693, 0.34202, 0.34202, -0.321394, 0.883022, 0.38, -0.26, -0.68)
+script = ExtResource("5_paddle_motion")
 
 [node name="PaddleRig" type="Node3D" parent="Head/Camera3D/PaddleHolder"]
-transform = Transform3D(0.984808, 0, -0.173648, -0.150384, 0.5, -0.852868, 0.0868241, 0.866025, 0.492404, 0, 0, 0)
+
+[node name="UpperGrip" type="Marker3D" parent="Head/Camera3D/PaddleHolder/PaddleRig"]
+position = Vector3(0, -0.55, 0)
+
+[node name="LowerGrip" type="Marker3D" parent="Head/Camera3D/PaddleHolder/PaddleRig"]
+position = Vector3(0, -0.20, 0)
+
+[node name="BladeTip" type="Marker3D" parent="Head/Camera3D/PaddleHolder/PaddleRig"]
+position = Vector3(0, 1.34, 0)
 
 [node name="Shaft" type="MeshInstance3D" parent="Head/Camera3D/PaddleHolder/PaddleRig"]
+position = Vector3(0, 0.195, 0)
 mesh = SubResource("CylinderMesh_paddle_shaft")
 
 [node name="HandleGrip" type="MeshInstance3D" parent="Head/Camera3D/PaddleHolder/PaddleRig"]
@@ -395,23 +442,23 @@ transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, 0, -0.62, 0)
 mesh = SubResource("CylinderMesh_paddle_grip")
 
 [node name="RopeBinding" type="MeshInstance3D" parent="Head/Camera3D/PaddleHolder/PaddleRig"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.48, 0)
+position = Vector3(0, 0.87, 0)
 mesh = SubResource("CylinderMesh_paddle_rope")
 
 [node name="BladeCenter" type="MeshInstance3D" parent="Head/Camera3D/PaddleHolder/PaddleRig"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.72, 0)
+position = Vector3(0, 1.11, 0)
 mesh = SubResource("BoxMesh_paddle_blade_center")
 
 [node name="BladeLeft" type="MeshInstance3D" parent="Head/Camera3D/PaddleHolder/PaddleRig"]
-transform = Transform3D(0.996195, -0.0871557, 0, 0.0871557, 0.996195, 0, 0, 0, 1, -0.095, 0.71, 0.004)
+transform = Transform3D(0.996195, -0.0871557, 0, 0.0871557, 0.996195, 0, 0, 0, 1, -0.095, 1.10, 0.004)
 mesh = SubResource("BoxMesh_paddle_blade_side")
 
 [node name="BladeRight" type="MeshInstance3D" parent="Head/Camera3D/PaddleHolder/PaddleRig"]
-transform = Transform3D(0.996195, 0.0871557, 0, -0.0871557, 0.996195, 0, 0, 0, 1, 0.095, 0.71, -0.004)
+transform = Transform3D(0.996195, 0.0871557, 0, -0.0871557, 0.996195, 0, 0, 0, 1, 0.095, 1.10, -0.004)
 mesh = SubResource("BoxMesh_paddle_blade_side")
 
 [node name="BladeSpine" type="MeshInstance3D" parent="Head/Camera3D/PaddleHolder/PaddleRig"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.62, 0)
+position = Vector3(0, 1.01, 0)
 mesh = SubResource("BoxMesh_paddle_spine")
 
 [node name="ChestPreview" type="MeshInstance3D" parent="."]
@@ -507,13 +554,12 @@ theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 15
 text = "Estado: NA JANGADA"
 
-[node name="StatsLabel" type="Label" parent="HUD/MarginContainer/VBoxContainer"]
+[node name="StatusBars" type="HBoxContainer" parent="HUD/MarginContainer/VBoxContainer"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.75, 0.95, 0.85, 1)
-theme_override_colors/font_outline_color = Color(0, 0, 0, 0.85)
-theme_override_constants/outline_size = 4
-theme_override_font_sizes/font_size = 16
-text = "Vida: 100%   |   Oxigênio: 45s/45s   |   Sede: 100%   |   Fome: 100%"
+size_flags_horizontal = 0
+mouse_filter = 2
+theme_override_constants/separation = 7
+script = ExtResource("2_status_bars")
 
 [node name="HotBarPanel" type="PanelContainer" parent="HUD"]
 anchors_preset = 7
@@ -552,12 +598,13 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -360.0
-offset_top = -210.0
+offset_top = -202.0
 offset_right = 360.0
-offset_bottom = 190.0
+offset_bottom = 176.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+script = ExtResource("4_inventory_menu")
 
 [node name="Margin" type="MarginContainer" parent="HUD/InventoryMenu"]
 layout_mode = 2
@@ -568,60 +615,59 @@ theme_override_constants/margin_bottom = 18
 
 [node name="VBox" type="VBoxContainer" parent="HUD/InventoryMenu/Margin"]
 layout_mode = 2
-theme_override_constants/separation = 12
-
-[node name="Header" type="Label" parent="HUD/InventoryMenu/Margin/VBox"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 21
-text = "INVENTÁRIO & BANCADA DE CRAFT"
-horizontal_alignment = 1
-
-[node name="ContentHBox" type="HBoxContainer" parent="HUD/InventoryMenu/Margin/VBox"]
-layout_mode = 2
-size_flags_vertical = 3
-theme_override_constants/separation = 24
-
-[node name="InventoryCol" type="VBoxContainer" parent="HUD/InventoryMenu/Margin/VBox/ContentHBox"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/separation = 8
-
-[node name="InvTitle" type="Label" parent="HUD/InventoryMenu/Margin/VBox/ContentHBox/InventoryCol"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.7, 0.92, 1, 1)
-theme_override_font_sizes/font_size = 17
-text = "Itens no Inventário (Clique para Equipar na HotBar)"
-
-[node name="ItemsList" type="VBoxContainer" parent="HUD/InventoryMenu/Margin/VBox/ContentHBox/InventoryCol"]
-layout_mode = 2
-size_flags_vertical = 3
-theme_override_constants/separation = 6
-
-[node name="CraftCol" type="VBoxContainer" parent="HUD/InventoryMenu/Margin/VBox/ContentHBox"]
-layout_mode = 2
-size_flags_horizontal = 3
 theme_override_constants/separation = 10
 
-[node name="CraftTitle" type="Label" parent="HUD/InventoryMenu/Margin/VBox/ContentHBox/CraftCol"]
+[node name="Tabs" type="TabContainer" parent="HUD/InventoryMenu/Margin/VBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.88, 0.55, 1)
-theme_override_font_sizes/font_size = 17
-text = "Receitas de Craft"
+size_flags_vertical = 3
+theme_override_colors/font_selected_color = Color(1, 0.87, 0.65, 1)
+theme_override_styles/tab_selected = SubResource("StyleBoxFlat_inventory_tab")
+current_tab = 0
 
-[node name="CraftPaddleBtn" type="Button" parent="HUD/InventoryMenu/Margin/VBox/ContentHBox/CraftCol"]
-custom_minimum_size = Vector2(0, 42)
+[node name="Bag" type="VBoxContainer" parent="HUD/InventoryMenu/Margin/VBox/Tabs"]
 layout_mode = 2
-text = "Criar Remo de Madeira (4 Madeiras)"
+theme_override_constants/separation = 14
+alignment = 1
 
-[node name="CraftChestBtn" type="Button" parent="HUD/InventoryMenu/Margin/VBox/ContentHBox/CraftCol"]
-custom_minimum_size = Vector2(0, 42)
+[node name="Slots" type="GridContainer" parent="HUD/InventoryMenu/Margin/VBox/Tabs/Bag"]
 layout_mode = 2
-text = "Criar Baú de Armazenamento (6 Madeiras)"
+size_flags_horizontal = 4
+mouse_filter = 2
+theme_override_constants/h_separation = 9
+theme_override_constants/v_separation = 9
+columns = 6
+
+[node name="Controls" type="Label" parent="HUD/InventoryMenu/Margin/VBox/Tabs/Bag"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.68, 0.80, 0.85, 1)
+theme_override_font_sizes/font_size = 14
+text = "Arraste para a HotBar ou selecione e pressione [1–6]. Arraste de volta para liberar o slot."
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Craft" type="VBoxContainer" parent="HUD/InventoryMenu/Margin/VBox/Tabs"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Recipes" type="GridContainer" parent="HUD/InventoryMenu/Margin/VBox/Tabs/Craft"]
+layout_mode = 2
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 10
+columns = 3
+
+[node name="Feedback" type="Label" parent="HUD/InventoryMenu/Margin/VBox/Tabs/Craft"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.65, 0.94, 0.79, 1)
+theme_override_font_sizes/font_size = 14
+horizontal_alignment = 1
 
 [node name="CloseInvBtn" type="Button" parent="HUD/InventoryMenu/Margin/VBox"]
-custom_minimum_size = Vector2(0, 36)
+custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
-text = "Fechar Inventário [Tab / I / Esc]"
+size_flags_horizontal = 4
+text = "  Fechar [Tab / Esc]  "
 
 [node name="ChestMenu" type="PanelContainer" parent="HUD"]
 visible = false
@@ -630,13 +676,14 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -210.0
-offset_top = -165.0
-offset_right = 210.0
+offset_left = -342.0
+offset_top = -182.0
+offset_right = 342.0
 offset_bottom = 165.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+script = ExtResource("7_chest_menu")
 
 [node name="Margin" type="MarginContainer" parent="HUD/ChestMenu"]
 layout_mode = 2
@@ -655,35 +702,91 @@ theme_override_font_sizes/font_size = 20
 text = "Baú de Armazenamento"
 horizontal_alignment = 1
 
-[node name="StatusLabel" type="Label" parent="HUD/ChestMenu/Margin/VBox"]
+[node name="Columns" type="HBoxContainer" parent="HUD/ChestMenu/Margin/VBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.85, 0.55, 1)
-text = "Inventário: 0  |  No Baú: 0 / 50"
+size_flags_vertical = 3
+theme_override_constants/separation = 25
+
+[node name="Bag" type="VBoxContainer" parent="HUD/ChestMenu/Margin/VBox/Columns"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 9
+
+[node name="Heading" type="Label" parent="HUD/ChestMenu/Margin/VBox/Columns/Bag"]
+layout_mode = 2
+text = "Inventário"
 horizontal_alignment = 1
 
-[node name="DepositOneBtn" type="Button" parent="HUD/ChestMenu/Margin/VBox"]
-custom_minimum_size = Vector2(0, 36)
+[node name="Slots" type="GridContainer" parent="HUD/ChestMenu/Margin/VBox/Columns/Bag"]
 layout_mode = 2
-text = "Guardar +1 Madeira"
+size_flags_horizontal = 4
+theme_override_constants/h_separation = 7
+theme_override_constants/v_separation = 7
+columns = 4
 
-[node name="DepositAllBtn" type="Button" parent="HUD/ChestMenu/Margin/VBox"]
-custom_minimum_size = Vector2(0, 36)
+[node name="Actions" type="HBoxContainer" parent="HUD/ChestMenu/Margin/VBox/Columns/Bag"]
 layout_mode = 2
-text = "Guardar Toda a Madeira"
+alignment = 1
+theme_override_constants/separation = 7
 
-[node name="WithdrawOneBtn" type="Button" parent="HUD/ChestMenu/Margin/VBox"]
-custom_minimum_size = Vector2(0, 36)
+[node name="DepositOne" type="Button" parent="HUD/ChestMenu/Margin/VBox/Columns/Bag/Actions"]
+custom_minimum_size = Vector2(118, 31)
 layout_mode = 2
-text = "Retirar +1 Madeira"
+disabled = true
+text = "Guardar 1"
 
-[node name="WithdrawAllBtn" type="Button" parent="HUD/ChestMenu/Margin/VBox"]
-custom_minimum_size = Vector2(0, 36)
+[node name="DepositStack" type="Button" parent="HUD/ChestMenu/Margin/VBox/Columns/Bag/Actions"]
+custom_minimum_size = Vector2(135, 31)
 layout_mode = 2
-text = "Retirar Toda a Madeira"
+disabled = true
+text = "Guardar pilha"
 
-[node name="CloseChestBtn" type="Button" parent="HUD/ChestMenu/Margin/VBox"]
-custom_minimum_size = Vector2(0, 36)
+[node name="Storage" type="VBoxContainer" parent="HUD/ChestMenu/Margin/VBox/Columns"]
 layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 9
+
+[node name="Capacity" type="Label" parent="HUD/ChestMenu/Margin/VBox/Columns/Storage"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.85, 0.55, 1)
+horizontal_alignment = 1
+
+[node name="Slots" type="GridContainer" parent="HUD/ChestMenu/Margin/VBox/Columns/Storage"]
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_constants/h_separation = 7
+theme_override_constants/v_separation = 7
+columns = 4
+
+[node name="Actions" type="HBoxContainer" parent="HUD/ChestMenu/Margin/VBox/Columns/Storage"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 7
+
+[node name="WithdrawOne" type="Button" parent="HUD/ChestMenu/Margin/VBox/Columns/Storage/Actions"]
+custom_minimum_size = Vector2(118, 31)
+layout_mode = 2
+disabled = true
+text = "Retirar 1"
+
+[node name="WithdrawStack" type="Button" parent="HUD/ChestMenu/Margin/VBox/Columns/Storage/Actions"]
+custom_minimum_size = Vector2(135, 31)
+layout_mode = 2
+disabled = true
+text = "Retirar pilha"
+
+[node name="TransferHint" type="Label" parent="HUD/ChestMenu/Margin/VBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.7, 0.8, 0.85, 1)
+theme_override_font_sizes/font_size = 14
+text = "Arraste ou dê dois cliques para transferir a pilha"
+horizontal_alignment = 1
+
+[node name="Close" type="Button" parent="HUD/ChestMenu/Margin/VBox"]
+custom_minimum_size = Vector2(116, 34)
+layout_mode = 2
+size_flags_horizontal = 4
 text = "Fechar [Esc]"
 
 [node name="PauseMenu" type="PanelContainer" parent="HUD"]

@@ -1,10 +1,9 @@
 extends StaticBody3D
 
-const SEAFLOOR_SHADER := preload("res://shaders/seafloor.gdshader")
+const SeafloorTerrain := preload("res://scripts/world/seafloor_terrain.gd")
+const StorageChest := preload("res://scripts/structures/storage_chest.gd")
+const SALVAGE_CHEST := preload("res://scenes/structures/storage_chest.tscn")
 const KELP_SHADER := preload("res://shaders/kelp.gdshader")
-
-@export var terrain_size: float = 260.0
-@export var terrain_subdivisions: int = 110
 
 ## Definição das 4 cavernas submarinas exploráveis ao redor da área inicial
 const CAVE_DEFINITIONS: Array[Dictionary] = [
@@ -54,21 +53,23 @@ const CAVE_DEFINITIONS: Array[Dictionary] = [
 	}
 ]
 
+var _terrain := SeafloorTerrain.new()
 var _rock_mat: StandardMaterial3D
 var _dark_cave_mat: StandardMaterial3D
 var _kelp_mat: ShaderMaterial
+var _kelp_mesh: ArrayMesh
 var _seagrass_mat: ShaderMaterial
 
 
 func _ready() -> void:
 	add_to_group("seafloor")
-	# Posiciona o nó SeaFloor na origem global (y = 0) para que as alturas reais sejam diretas
-	global_position = Vector3.ZERO
+	_terrain.name = "TerrainChunks"
+	add_child(_terrain)
+	_terrain.initialize(CAVE_DEFINITIONS)
 	_init_shared_materials()
-	_clear_legacy_children()
-	_generate_terrain_mesh_and_collision()
 	_build_all_caves_and_arches()
-	_populate_vegetation_and_corals()
+	_populate_shallow_life()
+	_build_landmarks()
 
 
 func _init_shared_materials() -> void:
@@ -87,6 +88,7 @@ func _init_shared_materials() -> void:
 	_kelp_mat.set_shader_parameter("sway_speed", 1.55)
 	_kelp_mat.set_shader_parameter("sway_strength", 0.32)
 	_kelp_mat.set_shader_parameter("plant_height", 5.5)
+	_kelp_mesh = _make_kelp_mesh()
 
 	_seagrass_mat = ShaderMaterial.new()
 	_seagrass_mat.shader = KELP_SHADER
@@ -97,111 +99,17 @@ func _init_shared_materials() -> void:
 	_seagrass_mat.set_shader_parameter("plant_height", 1.2)
 
 
-func _clear_legacy_children() -> void:
-	for child in get_children():
-		child.queue_free()
-
-
-## Função matemática determinística da altura do relevo submarino em (x, z)
 func get_seafloor_height(x: float, z: float) -> float:
-	# Relevo orgânico em múltiplas escalas (colinas, recifes, vales e trincheiras)
-	var hills: float = sin(x * 0.042) * cos(z * 0.038) * 4.2
-	var ridges: float = sin((x * 0.075 - z * 0.065) + 1.2) * 2.6
-	var dunes: float = cos(x * 0.16 + sin(z * 0.14) * 1.8) * 1.15
-	var micro: float = sin(x * 0.35 + z * 0.31) * 0.38
-
-	# Elevação central suave perto do naufrágio com vales ao redor
-	var dist_center: float = Vector2(x, z).length()
-	var reef_ring: float = exp(-pow((dist_center - 28.0) / 16.0, 2.0)) * 3.2
-	var deep_trench: float = -exp(-pow((x - z * 0.7 - 36.0) / 14.0, 2.0)) * 6.5
-
-	var h: float = -21.0 + hills + ridges + dunes + micro + reef_ring + deep_trench
-
-	# Nivela suavemente o piso onde as cavernas submarinas estão assentadas
-	var p := Vector2(x, z)
-	for cave: Dictionary in CAVE_DEFINITIONS:
-		var c_pos: Vector2 = cave["pos"]
-		var c_radius: float = float(cave["length"]) * 0.65
-		var d: float = p.distance_to(c_pos)
-		if d < c_radius * 1.4:
-			var weight: float = 1.0 - smoothstep(c_radius * 0.45, c_radius * 1.4, d)
-			h = lerpf(h, float(cave["floor_y"]), weight)
-
-	return clampf(h, -34.0, -7.5)
+	return _terrain.height_at(x, z)
 
 
-func _generate_terrain_mesh_and_collision() -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+func has_terrain_at(point: Vector2) -> bool:
+	return _terrain.has_chunk_at(point)
 
-	var step: float = terrain_size / float(terrain_subdivisions)
-	var half: float = terrain_size * 0.5
 
-	var heights: PackedFloat32Array = PackedFloat32Array()
-	heights.resize((terrain_subdivisions + 1) * (terrain_subdivisions + 1))
-
-	for iz in range(terrain_subdivisions + 1):
-		var wz: float = -half + float(iz) * step
-		for ix in range(terrain_subdivisions + 1):
-			var wx: float = -half + float(ix) * step
-			heights[iz * (terrain_subdivisions + 1) + ix] = get_seafloor_height(wx, wz)
-
-	for iz in range(terrain_subdivisions):
-		var z0: float = -half + float(iz) * step
-		var z1: float = z0 + step
-		for ix in range(terrain_subdivisions):
-			var x0: float = -half + float(ix) * step
-			var x1: float = x0 + step
-
-			var h00: float = heights[iz * (terrain_subdivisions + 1) + ix]
-			var h10: float = heights[iz * (terrain_subdivisions + 1) + (ix + 1)]
-			var h01: float = heights[(iz + 1) * (terrain_subdivisions + 1) + ix]
-			var h11: float = heights[(iz + 1) * (terrain_subdivisions + 1) + (ix + 1)]
-
-			var v00 := Vector3(x0, h00, z0)
-			var v10 := Vector3(x1, h10, z0)
-			var v01 := Vector3(x0, h01, z1)
-			var v11 := Vector3(x1, h11, z1)
-
-			st.set_uv(Vector2(float(ix) / terrain_subdivisions, float(iz) / terrain_subdivisions))
-			st.add_vertex(v00)
-			st.set_uv(Vector2(float(ix + 1) / terrain_subdivisions, float(iz) / terrain_subdivisions))
-			st.add_vertex(v10)
-			st.set_uv(Vector2(float(ix) / terrain_subdivisions, float(iz + 1) / terrain_subdivisions))
-			st.add_vertex(v01)
-
-			st.set_uv(Vector2(float(ix + 1) / terrain_subdivisions, float(iz) / terrain_subdivisions))
-			st.add_vertex(v10)
-			st.set_uv(Vector2(float(ix + 1) / terrain_subdivisions, float(iz + 1) / terrain_subdivisions))
-			st.add_vertex(v11)
-			st.set_uv(Vector2(float(ix) / terrain_subdivisions, float(iz + 1) / terrain_subdivisions))
-			st.add_vertex(v01)
-
-	st.generate_normals()
-	var array_mesh: ArrayMesh = st.commit()
-
-	var shader_mat := ShaderMaterial.new()
-	shader_mat.shader = SEAFLOOR_SHADER
-
-	var terrain_mesh_inst := MeshInstance3D.new()
-	terrain_mesh_inst.name = "SculptedSeaFloorMesh"
-	terrain_mesh_inst.mesh = array_mesh
-	terrain_mesh_inst.material_override = shader_mat
-	add_child(terrain_mesh_inst)
-
-	var trimesh_shape: ConcavePolygonShape3D = array_mesh.create_trimesh_shape()
-	var terrain_col := CollisionShape3D.new()
-	terrain_col.name = "SculptedSeaFloorCollision"
-	terrain_col.shape = trimesh_shape
-	add_child(terrain_col)
-
-	# Plano de segurança infinito abaixo da região esculpida
-	var boundary_col := CollisionShape3D.new()
-	boundary_col.name = "AbyssSafetyBoundary"
-	boundary_col.position = Vector3(0.0, -35.0, 0.0)
-	var wb := WorldBoundaryShape3D.new()
-	boundary_col.shape = wb
-	add_child(boundary_col)
+func update_exploration(focus: Vector3, daylight: float) -> void:
+	_terrain.update_focus(focus)
+	_terrain.set_daylight(daylight)
 
 
 func _build_all_caves_and_arches() -> void:
@@ -374,7 +282,7 @@ func _add_crystal_cluster(parent: Node3D, pos: Vector3, side_sign: float, mat: M
 		cluster.add_child(shard)
 
 
-func _populate_vegetation_and_corals() -> void:
+func _populate_shallow_life() -> void:
 	var flora_container := Node3D.new()
 	flora_container.name = "UnderwaterFloraAndBenthos"
 	add_child(flora_container)
@@ -400,39 +308,10 @@ func _populate_vegetation_and_corals() -> void:
 		var x: float = cos(angle) * radius
 		var z: float = sin(angle) * radius
 		var y: float = get_seafloor_height(x, z)
-		if y > -26.5:
+		if y > -26.5 and y < -1.5:
 			_spawn_seagrass_patch(flora_container, Vector3(x, y, z), rng)
 
-	# 3. Corais coloridos (Corais Tubulares, Corais-Cérebro e Anêmonas Bioluminescentes)
-	var coral_colors: Array[Color] = [
-		Color(0.95, 0.36, 0.28),
-		Color(0.98, 0.62, 0.18),
-		Color(0.75, 0.28, 0.85),
-		Color(0.18, 0.82, 0.76),
-		Color(0.95, 0.45, 0.68)
-	]
-	var coral_mats: Array[StandardMaterial3D] = []
-	for col in coral_colors:
-		var m := StandardMaterial3D.new()
-		m.albedo_color = col
-		m.roughness = 0.55
-		m.emission_enabled = true
-		m.emission = col * 0.28
-		coral_mats.append(m)
-
-	for i in range(65):
-		var angle: float = rng.randf() * TAU
-		var radius: float = rng.randf_range(5.0, 70.0)
-		var x: float = cos(angle) * radius
-		var z: float = sin(angle) * radius
-		var y: float = get_seafloor_height(x, z)
-		var mat: StandardMaterial3D = coral_mats[i % coral_mats.size()]
-		if i % 2 == 0:
-			_spawn_tube_coral(flora_container, Vector3(x, y, z), mat, rng)
-		else:
-			_spawn_brain_coral(flora_container, Vector3(x, y, z), mat, rng)
-
-	# 4. Pequenos animais bentônicos no fundo (Estrelas-do-mar e Ouriços-do-mar)
+	# 3. Pequenos animais bentônicos no fundo (Estrelas-do-mar e Ouriços-do-mar)
 	var star_mat_orange := StandardMaterial3D.new()
 	star_mat_orange.albedo_color = Color(0.96, 0.38, 0.16)
 	star_mat_orange.roughness = 0.65
@@ -451,6 +330,8 @@ func _populate_vegetation_and_corals() -> void:
 		var x: float = cos(angle) * radius
 		var z: float = sin(angle) * radius
 		var y: float = get_seafloor_height(x, z)
+		if y > -1.5:
+			continue
 		if i % 2 == 0:
 			var sm: StandardMaterial3D = star_mat_orange if (i % 4 == 0) else star_mat_red
 			_spawn_starfish(flora_container, Vector3(x, y + 0.05, z), sm, rng)
@@ -459,38 +340,53 @@ func _populate_vegetation_and_corals() -> void:
 
 
 func _spawn_kelp_plant(parent: Node3D, base_pos: Vector3, total_height: float, rng: RandomNumberGenerator) -> void:
-	var kelp_root := Node3D.new()
-	kelp_root.position = base_pos
-	kelp_root.rotation.y = rng.randf() * TAU
-	parent.add_child(kelp_root)
+	var plant := MeshInstance3D.new()
+	plant.mesh = _kelp_mesh
+	plant.position = base_pos
+	plant.rotation.y = rng.randf() * TAU
+	var width: float = rng.randf_range(0.65, 1.22)
+	plant.scale = Vector3(width, total_height / 5.5, width)
+	plant.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(plant)
 
-	var stem_mesh := CylinderMesh.new()
-	stem_mesh.top_radius = 0.035
-	stem_mesh.bottom_radius = 0.075
-	stem_mesh.height = total_height
-	stem_mesh.rings = 8
-	stem_mesh.radial_segments = 8
-	stem_mesh.material = _kelp_mat
 
-	var stem_inst := MeshInstance3D.new()
-	stem_inst.mesh = stem_mesh
-	stem_inst.position = Vector3(0.0, total_height * 0.5, 0.0)
-	kelp_root.add_child(stem_inst)
+func _make_kelp_mesh() -> ArrayMesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	surface.set_material(_kelp_mat)
+	var stem := PackedVector3Array([Vector3.ZERO, Vector3(0.13, 1.45, 0.02),
+		Vector3(-0.20, 3.0, 0.12), Vector3(0.01, 4.37, 0.14), Vector3(0.41, 5.5, 0.25)])
+	var stem_widths := PackedFloat32Array([0.17, 0.15, 0.12, 0.10, 0.03])
+	_add_kelp_ribbon(surface, stem, stem_widths, Vector3.RIGHT)
+	_add_kelp_ribbon(surface, stem, stem_widths, Vector3.FORWARD)
+	for i in range(9):
+		var y: float = 0.85 + i * 0.49
+		var axis := Vector3(cos(i * 2.39), 0.0, sin(i * 2.39))
+		var side := Vector3(-axis.z, 0.25, axis.x).normalized()
+		var base := Vector3(sin(y * 1.5) * 0.12, y, 0.025 * y)
+		var length: float = 1.25 - i * 0.048
+		var blade := PackedVector3Array([base, base + axis * length * 0.29 + Vector3.UP * 0.28,
+			base + axis * length * 0.65 + Vector3.UP * 0.57 + side * 0.17,
+			base + axis * length + Vector3.UP * 0.74 + side * 0.26])
+		_add_kelp_ribbon(surface, blade, PackedFloat32Array([0.05, 0.30, 0.26, 0.018]), side)
+	surface.generate_normals()
+	return surface.commit()
 
-	var leaf_count: int = int(clampf(total_height * 1.6, 5.0, 10.0))
-	var leaf_mesh := BoxMesh.new()
-	leaf_mesh.size = Vector3(0.28, 0.85, 0.025)
-	leaf_mesh.subdivide_height = 4
-	leaf_mesh.material = _kelp_mat
 
-	for i in range(leaf_count):
-		var ratio: float = float(i + 1) / float(leaf_count + 1)
-		var ly: float = total_height * ratio
-		var leaf := MeshInstance3D.new()
-		leaf.mesh = leaf_mesh
-		leaf.position = Vector3(0.0, ly, 0.0)
-		leaf.rotation_degrees = Vector3(52.0, float(i) * 137.5, 18.0)
-		kelp_root.add_child(leaf)
+func _add_kelp_ribbon(surface: SurfaceTool, spine: PackedVector3Array, widths: PackedFloat32Array, side: Vector3) -> void:
+	for i in range(spine.size() - 1):
+		var edge_a: Vector3 = side * widths[i] * 0.5
+		var edge_b: Vector3 = side * widths[i + 1] * 0.5
+		var left_a: Vector3 = spine[i] - edge_a
+		var right_a: Vector3 = spine[i] + edge_a
+		var left_b: Vector3 = spine[i + 1] - edge_b
+		var right_b: Vector3 = spine[i + 1] + edge_b
+		surface.add_vertex(left_a)
+		surface.add_vertex(left_b)
+		surface.add_vertex(right_a)
+		surface.add_vertex(right_a)
+		surface.add_vertex(left_b)
+		surface.add_vertex(right_b)
 
 
 func _spawn_seagrass_patch(parent: Node3D, base_pos: Vector3, rng: RandomNumberGenerator) -> void:
@@ -511,44 +407,6 @@ func _spawn_seagrass_patch(parent: Node3D, base_pos: Vector3, rng: RandomNumberG
 		blade.position = Vector3(rng.randf_range(-0.35, 0.35), 0.45 * h_scale, rng.randf_range(-0.35, 0.35))
 		blade.rotation_degrees = Vector3(rng.randf_range(-14.0, 14.0), rng.randf() * 360.0, rng.randf_range(-14.0, 14.0))
 		patch.add_child(blade)
-
-
-func _spawn_tube_coral(parent: Node3D, base_pos: Vector3, mat: Material, rng: RandomNumberGenerator) -> void:
-	var coral := Node3D.new()
-	coral.position = base_pos
-	parent.add_child(coral)
-
-	var tubes: int = rng.randi_range(4, 7)
-	for i in range(tubes):
-		var h: float = rng.randf_range(0.55, 1.35)
-		var r: float = rng.randf_range(0.09, 0.17)
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = r * 1.18
-		cyl.bottom_radius = r * 0.75
-		cyl.height = h
-		cyl.radial_segments = 10
-		cyl.material = mat
-
-		var inst := MeshInstance3D.new()
-		inst.mesh = cyl
-		inst.position = Vector3(rng.randf_range(-0.28, 0.28), h * 0.45, rng.randf_range(-0.28, 0.28))
-		inst.rotation_degrees = Vector3(rng.randf_range(-16.0, 16.0), rng.randf() * 360.0, rng.randf_range(-16.0, 16.0))
-		coral.add_child(inst)
-
-
-func _spawn_brain_coral(parent: Node3D, base_pos: Vector3, mat: Material, rng: RandomNumberGenerator) -> void:
-	var inst := MeshInstance3D.new()
-	var sph := SphereMesh.new()
-	var rad: float = rng.randf_range(0.38, 0.78)
-	sph.radius = rad
-	sph.height = rad * 1.35
-	sph.radial_segments = 14
-	sph.rings = 8
-	sph.material = mat
-	inst.mesh = sph
-	inst.position = base_pos + Vector3(0.0, rad * 0.35, 0.0)
-	inst.scale = Vector3(1.0, 0.72, 1.0)
-	parent.add_child(inst)
 
 
 func _spawn_starfish(parent: Node3D, base_pos: Vector3, mat: Material, rng: RandomNumberGenerator) -> void:
@@ -581,3 +439,171 @@ func _spawn_sea_urchin(parent: Node3D, base_pos: Vector3, mat: Material, rng: Ra
 	inst.position = base_pos
 	inst.add_to_group("venomous_urchin")
 	parent.add_child(inst)
+
+
+func _build_landmarks() -> void:
+	var landmarks := Node3D.new()
+	landmarks.name = "OceanLandmarks"
+	add_child(landmarks)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 581407
+	var forest := Node3D.new()
+	forest.name = "BosqueDasAlgas"
+	landmarks.add_child(forest)
+	for i in range(35):
+		var grove: Vector2 = SeafloorTerrain.KELP_BANK + Vector2(-11, -7).rotated(TAU * (i % 3) / 3.0)
+		var point: Vector2 = grove + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(2.5, 9.0)
+		var y: float = get_seafloor_height(point.x, point.y)
+		var height: float = minf(-y - 2.0, rng.randf_range(5.0, 10.0))
+		_spawn_kelp_plant(forest, Vector3(point.x, y, point.y), height, rng)
+
+	_build_wreck(landmarks)
+	_build_lantern_rift(landmarks, rng)
+	_build_caldera(landmarks)
+
+
+func _build_wreck(parent: Node3D) -> void:
+	var wreck := StaticBody3D.new()
+	wreck.name = "CostelasDoNaufragio"
+	var site: Vector2 = SeafloorTerrain.WRECK_SITE
+	wreck.position = Vector3(site.x, get_seafloor_height(site.x, site.y), site.y)
+	wreck.rotation.y = deg_to_rad(-21.0)
+	parent.add_child(wreck)
+
+	var timber := StandardMaterial3D.new()
+	timber.albedo_color = Color(0.25, 0.16, 0.09)
+	timber.roughness = 0.97
+	var weathered: StandardMaterial3D = timber.duplicate()
+	weathered.albedo_color = Color(0.39, 0.28, 0.16)
+	_add_wreck_beam(wreck, Vector3(0, 0.24, -6.9), Vector3(0, 0.38, 5.0), 0.68, timber)
+	for i in range(6):
+		var z: float = -5.7 + i * 1.82
+		var spread: float = 1.25 + sin(i * PI / 6.0) * 1.22
+		for side: int in [-1, 1]:
+			var elbow := Vector3(side * spread * 0.83, 1.05, z - 0.16)
+			var tip := Vector3(side * spread, (2.3 if side < 0 else 3.35) - (i % 3) * 0.43, z + 0.26)
+			_add_wreck_beam(wreck, Vector3(0, 0.29, z), elbow, 0.28, timber)
+			_add_wreck_beam(wreck, elbow, tip, 0.27, weathered)
+	for i in range(4):
+		var x: float = -0.78 + i * 0.50
+		_add_wreck_beam(wreck, Vector3(x, 0.49, -4.2), Vector3(x + 0.14, 0.47, 3.4 - i * 0.45), 0.21, weathered)
+	_add_wreck_beam(wreck, Vector3(1.1, 1.2, -5.0), Vector3(2.4, 1.8, 2.1), 0.38, timber)
+	_add_wreck_beam(wreck, Vector3(2.1, 1.9, -3.6), Vector3(2.55, 2.4, 0.2), 0.32, weathered)
+
+	var chest := SALVAGE_CHEST.instantiate() as StorageChest
+	chest.name = "Baú do naufrágio"
+	chest.position = Vector3(-0.32, 0.61, -0.65)
+	chest.rotation.y = deg_to_rad(26.0)
+	wreck.add_child(chest)
+	chest.store("wood", 3)
+	chest.store("water_bottle", 1)
+
+
+func _add_wreck_beam(parent: StaticBody3D, start: Vector3, end: Vector3, width: float, material: Material) -> void:
+	var size := Vector3(width, width, start.distance_to(end))
+	var box := BoxMesh.new()
+	box.size = size
+	box.material = material
+	var beam := MeshInstance3D.new()
+	beam.mesh = box
+	beam.transform = Transform3D(Basis.looking_at(end - start), (start + end) * 0.5)
+	parent.add_child(beam)
+	var shape := BoxShape3D.new()
+	shape.size = size
+	var collider := CollisionShape3D.new()
+	collider.shape = shape
+	collider.transform = beam.transform
+	parent.add_child(collider)
+
+
+func _build_lantern_rift(parent: Node3D, rng: RandomNumberGenerator) -> void:
+	var rift := StaticBody3D.new()
+	rift.name = "FendaDasLanternas"
+	parent.add_child(rift)
+	var basalt := CylinderMesh.new()
+	basalt.radial_segments = 6
+	basalt.top_radius = 0.42
+	basalt.bottom_radius = 0.58
+	basalt.height = 1.0
+	basalt.material = _dark_cave_mat
+	var lantern_mat := StandardMaterial3D.new()
+	lantern_mat.albedo_color = Color(0.25, 0.60, 0.67)
+	lantern_mat.roughness = 0.52
+	lantern_mat.emission_enabled = true
+	lantern_mat.emission = Color(0.15, 0.73, 0.90)
+	lantern_mat.emission_energy_multiplier = 2.5
+	var lantern := SphereMesh.new()
+	lantern.radial_segments = 8
+	lantern.rings = 4
+	lantern.material = lantern_mat
+	# Follow the west bank first, then cross the widening fissure.
+	var route: Array[Vector2] = [Vector2(25, 43), Vector2(10, 33), Vector2(-11, 28),
+		Vector2(-33, 24), Vector2(-51, 16), Vector2(-65, 10), Vector2(-81, -5), Vector2(-98, -15)]
+	for marker: Vector2 in route:
+		var z: float = marker.x
+		var point := Vector2(_terrain.trench_center(z) - marker.y, z)
+		for i in range(4):
+			var site: Vector2 = point + Vector2.from_angle(i * 2.4) * (i * 1.75)
+			var ground := Vector3(site.x, get_seafloor_height(site.x, site.y), site.y)
+			var height: float = rng.randf_range(2.0, 6.3) + (3.0 if i == 0 else 0.0)
+			var width: float = rng.randf_range(1.6, 3.4)
+			_add_basalt_column(rift, basalt, ground.y - 0.45, site, Vector2(width, height), rng.randf() * TAU)
+			if i < 2:
+				var light_coral := MeshInstance3D.new()
+				light_coral.mesh = lantern
+				light_coral.position = ground + Vector3.UP * (height - 0.35)
+				light_coral.scale = Vector3(0.95, 1.1, 0.95) * (1.25 if i == 0 else 0.65)
+				rift.add_child(light_coral)
+				if i == 0:
+					var light := OmniLight3D.new()
+					light.position = light_coral.position + Vector3.UP * 0.7
+					light.light_color = Color(0.18, 0.73, 0.90)
+					light.light_energy = 2.1
+					light.omni_range = 13.0
+					rift.add_child(light)
+
+
+func _build_caldera(parent: Node3D) -> void:
+	var caldera := StaticBody3D.new()
+	caldera.name = "CaldeiraSubmersa"
+	parent.add_child(caldera)
+	var crust: StandardMaterial3D = _dark_cave_mat.duplicate()
+	crust.albedo_color = Color(0.30, 0.18, 0.13)
+	var chimney := CylinderMesh.new()
+	chimney.radial_segments = 7
+	chimney.top_radius = 0.34
+	chimney.bottom_radius = 0.62
+	chimney.height = 1.0
+	chimney.material = crust
+	var chimneys: Array[Vector2] = [Vector2(-1.2, -1.5), Vector2(2.6, 1.1), Vector2(0.8, 3.5),
+		Vector2(-4.8, 0.6), Vector2(4.2, -3.2), Vector2(-2.7, -4.2)]
+	for i in range(chimneys.size()):
+		var point: Vector2 = SeafloorTerrain.CALDERA_SITE + chimneys[i]
+		var y: float = get_seafloor_height(point.x, point.y)
+		var height: float = 6.8 - i * 0.74
+		_add_basalt_column(caldera, chimney, y - 0.38, point, Vector2(1.9 - i * 0.13, height), i * 1.8)
+		if i == 0:
+			var warm_light := OmniLight3D.new()
+			warm_light.position = Vector3(point.x, y + height + 0.4, point.y)
+			warm_light.light_color = Color(1.0, 0.40, 0.16)
+			warm_light.light_energy = 2.35
+			warm_light.omni_range = 15.0
+			caldera.add_child(warm_light)
+
+
+func _add_basalt_column(parent: StaticBody3D, mesh: Mesh, floor_y: float, point: Vector2, size: Vector2, yaw: float) -> void:
+	var center := Vector3(point.x, floor_y + size.y * 0.5, point.y)
+	var column := MeshInstance3D.new()
+	column.mesh = mesh
+	column.position = center
+	column.scale = Vector3(size.x, size.y, size.x)
+	column.rotation.y = yaw
+	parent.add_child(column)
+	var shape := CylinderShape3D.new()
+	shape.radius = size.x * 0.48
+	shape.height = size.y
+	var collision := CollisionShape3D.new()
+	collision.position = center
+	collision.shape = shape
+	parent.add_child(collision)

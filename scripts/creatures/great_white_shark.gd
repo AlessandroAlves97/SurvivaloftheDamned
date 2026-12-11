@@ -2,14 +2,13 @@ extends Node3D
 
 enum SharkState {
 	PATROL_DEEP,
-	SURFACE_STALK,
 	HUNT_PLAYER,
-	BITE_COOLDOWN
+	RETREAT
 }
 
 @export var deep_patrol_speed: float = 3.6
 @export var stalk_speed: float = 4.4
-@export var hunt_speed: float = 6.2
+@export var hunt_speed: float = 4.5
 @export var turn_speed: float = 2.4
 @export var bite_damage: float = 34.0
 @export var bite_range: float = 2.45
@@ -51,12 +50,12 @@ func setup_shark(spawn_pos: Vector3, orbit_radius: float, depth_y: float) -> voi
 
 
 ## Chamado pelo controlador do oceano para enviar este tubarão atrás do jogador (estilo Raft)
-func trigger_player_hunt(duration: float = 18.0) -> void:
+func trigger_player_hunt() -> void:
 	var player := get_tree().get_first_node_in_group("player")
-	if player and player.get("is_dead"):
+	if state != SharkState.PATROL_DEEP or not player or player.get("is_dead"):
 		return
 	state = SharkState.HUNT_PLAYER
-	_state_timer = duration
+	_state_timer = 28.0
 
 
 func reset_to_deep_patrol() -> void:
@@ -79,12 +78,6 @@ func _process(delta: float) -> void:
 
 	if player_dead and state != SharkState.PATROL_DEEP:
 		reset_to_deep_patrol()
-
-	# Se o jogador mergulhar muito perto de um tubarão em patrulha no fundo, ele percebe e ataca
-	if state == SharkState.PATROL_DEEP and player and not player_dead and player_in_water:
-		var dist_to_player: float = global_position.distance_to(player.global_position)
-		if dist_to_player < 13.0:
-			trigger_player_hunt(15.0)
 
 	var target_pos: Vector3 = global_position
 	var desired_speed: float = deep_patrol_speed
@@ -123,42 +116,57 @@ func _process(delta: float) -> void:
 				desired_speed = stalk_speed
 				_jaw_open_amount = move_toward(_jaw_open_amount, 0.18, delta * 2.5)
 
-		SharkState.BITE_COOLDOWN:
+		SharkState.RETREAT:
 			_state_timer -= delta
 			_orbit_angle = wrapf(_orbit_angle + _orbit_dir * 0.45 * delta, 0.0, TAU)
 			var cx: float = patrol_center.x + cos(_orbit_angle) * 13.0
 			var cz: float = patrol_center.z + sin(_orbit_angle) * 13.0
 			target_pos = Vector3(cx, minf(global_position.y - 0.5, water_level - 2.2), cz)
-			desired_speed = stalk_speed * 1.15
+			desired_speed = deep_patrol_speed
 			_jaw_open_amount = move_toward(_jaw_open_amount, 0.1, delta * 3.0)
 			if _state_timer <= 0.0:
-				state = SharkState.HUNT_PLAYER
-				_state_timer = 12.0
+				reset_to_deep_patrol()
 
 	# Respeita o relevo do fundo do mar e o nível da água
-	var min_floor_y: float = -28.0
 	var seafloor := get_tree().get_first_node_in_group("seafloor")
-	if seafloor and seafloor.has_method("get_seafloor_height"):
-		min_floor_y = float(seafloor.call("get_seafloor_height", global_position.x, global_position.z)) + 1.8
-
-	target_pos.y = clampf(target_pos.y, min_floor_y, water_level - 0.75)
+	var swim_ceiling: float = water_level - 0.75
+	var min_floor_y: float = _swim_floor(seafloor, global_position)
+	target_pos.y = clampf(target_pos.y, minf(min_floor_y, swim_ceiling), swim_ceiling)
 
 	var to_target: Vector3 = target_pos - global_position
 	var desired_dir: Vector3 = to_target.normalized() if to_target.length_squared() > 0.01 else -global_transform.basis.z
 	desired_dir.y = clampf(desired_dir.y, -0.55, 0.55)
 	desired_dir = desired_dir.normalized()
 
-	_current_speed = lerpf(_current_speed, desired_speed, delta * 3.0)
+	_current_speed = move_toward(_current_speed, desired_speed, delta * 3.0)
 	var current_forward: Vector3 = -global_transform.basis.z
 	var new_forward: Vector3 = current_forward.lerp(desired_dir, clampf(turn_speed * delta, 0.0, 1.0)).normalized()
 
-	global_position += new_forward * _current_speed * delta
-	global_position.y = clampf(global_position.y, min_floor_y - 0.3, water_level - 0.65)
+	var next: Vector3 = global_position + new_forward * _current_speed * delta
+	var next_floor: float = _swim_floor(seafloor, next)
+	if next_floor > swim_ceiling:
+		var alongshore: Vector3 = new_forward.rotated(Vector3.UP, _orbit_dir * PI * 0.5)
+		var alternative: Vector3 = global_position + alongshore * _current_speed * delta
+		if _swim_floor(seafloor, alternative) > swim_ceiling:
+			alongshore = new_forward.rotated(Vector3.UP, -_orbit_dir * PI * 0.5)
+			alternative = global_position + alongshore * _current_speed * delta
+		new_forward = alongshore
+		next = alternative
+		next_floor = _swim_floor(seafloor, next)
+	if next_floor <= swim_ceiling:
+		next.y = clampf(next.y, next_floor, swim_ceiling)
+		global_position = next
 
 	if new_forward.length_squared() > 0.001 and absf(new_forward.dot(Vector3.UP)) < 0.98:
 		look_at(global_position + new_forward, Vector3.UP)
 
 	_animate_shark_body(delta)
+
+
+func _swim_floor(seafloor: Node, point: Vector3) -> float:
+	if is_instance_valid(seafloor):
+		return float(seafloor.call("get_seafloor_height", point.x, point.z)) + 1.5
+	return -28.0
 
 
 func _perform_bite_on_player(player: Node3D) -> void:
@@ -169,8 +177,8 @@ func _perform_bite_on_player(player: Node3D) -> void:
 		push_dir.y = clampf(push_dir.y + 0.2, -0.3, 0.5)
 		player.call("take_damage", bite_damage, "Atacado por um Grande Tubarão Branco", push_dir * 7.5)
 
-	# Após morder, faz uma volta curta antes de investir novamente (como no Raft)
-	state = SharkState.BITE_COOLDOWN
+	# Após uma mordida, afasta-se e volta à patrulha.
+	state = SharkState.RETREAT
 	_state_timer = 4.2
 	_orbit_angle = atan2(global_position.z - patrol_center.z, global_position.x - patrol_center.x) + _orbit_dir * 0.9
 

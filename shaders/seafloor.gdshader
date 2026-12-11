@@ -1,13 +1,15 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
-uniform vec3 sand_light_color : source_color = vec3(0.68, 0.62, 0.46);
-uniform vec3 sand_dark_color : source_color = vec3(0.42, 0.39, 0.30);
-uniform vec3 rock_color : source_color = vec3(0.20, 0.24, 0.27);
-uniform vec3 deep_rock_color : source_color = vec3(0.11, 0.15, 0.19);
+uniform vec3 sand_light_color : source_color = vec3(0.75, 0.67, 0.46);
+uniform vec3 sand_dark_color : source_color = vec3(0.42, 0.41, 0.30);
+uniform vec3 rock_color : source_color = vec3(0.31, 0.35, 0.38);
+uniform vec3 deep_rock_color : source_color = vec3(0.12, 0.14, 0.25);
 uniform vec3 reef_moss_color : source_color = vec3(0.18, 0.38, 0.28);
 uniform vec3 caustic_color : source_color = vec3(0.35, 0.78, 0.92);
-uniform float caustic_strength : hint_range(0.0, 1.0) = 0.42;
+uniform float caustic_strength : hint_range(0.0, 1.0) = 0.34;
+uniform float daylight : hint_range(0.0, 1.0) = 1.0;
+uniform vec2 caldera_center;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_normal;
@@ -59,31 +61,37 @@ void fragment() {
 	float n_macro = fbm(xz * 0.045);
 	float n_detail = fbm(xz * 0.35);
 
-	// Ondulações sutis de areia no fundo do mar
+	float depth = max(0.0, -v_world_pos.y);
 	float sand_ripples = sin(xz.x * 2.4 + sin(xz.y * 1.6) * 1.5 + n_detail * 2.0) * 0.5 + 0.5;
 	vec3 sand_col = mix(sand_dark_color, sand_light_color, clamp(n_macro * 0.75 + sand_ripples * 0.25, 0.0, 1.0));
+	float shelf = 1.0 - smoothstep(12.0, 33.0, depth);
+	float deep = smoothstep(28.0, 128.0, depth);
+	float moss = smoothstep(0.33, 0.69, n_macro) * shelf;
+	sand_col = mix(sand_col, reef_moss_color, moss * 0.70);
+	sand_col = mix(sand_col, vec3(0.23, 0.27, 0.34), deep * 0.85);
 
-	// Mistura com musgo/sedimento de recife em áreas mais elevadas
-	float shallow_factor = smoothstep(-21.0, -10.0, v_world_pos.y);
-	float moss_mask = smoothstep(0.52, 0.78, n_macro) * shallow_factor;
-	sand_col = mix(sand_col, reef_moss_color, moss_mask * 0.55);
+	float normal_y = normalize(v_world_normal).y;
+	float slope = 1.0 - clamp(normal_y, 0.0, 1.0);
+	float rock_mask = smoothstep(0.11, 0.42, slope + (n_detail - 0.5) * 0.20);
+	float layers = sin(depth * 1.08 + n_macro * 5.0 + n_detail * 0.6) * 0.5 + 0.5;
+	vec3 layered_rock = mix(rock_color * 0.69, rock_color * 1.22, layers);
+	layered_rock = mix(layered_rock, deep_rock_color * mix(0.75, 1.30, layers), deep);
+	vec3 base_col = mix(sand_col, layered_rock, clamp(rock_mask + deep * 0.54, 0.0, 1.0));
+	float volcanic = 1.0 - smoothstep(26.0, 60.0, distance(xz, caldera_center) + n_macro * 9.0);
+	vec3 mineral_sediment = mix(vec3(0.17, 0.14, 0.14), vec3(0.42, 0.27, 0.16),
+		mix(n_detail, layers, rock_mask));
+	base_col = mix(base_col, mineral_sediment, volcanic * 0.78);
 
-	// Inclinação define transição entre areia e rocha submarina
-	float slope = 1.0 - clamp(v_world_normal.y, 0.0, 1.0);
-	float rock_mask = smoothstep(0.16, 0.42, slope + (n_detail - 0.5) * 0.14);
+	float depth_attenuation = 1.0 - smoothstep(3.0, 43.0, depth);
+	float up_facing = smoothstep(0.1, 0.75, normal_y);
+	float caustics = caustic_pattern(xz, TIME * 0.85) * depth_attenuation * up_facing * caustic_strength * daylight;
+	float dry_shore = smoothstep(-0.42, 0.34, v_world_pos.y);
+	float dry_rock = smoothstep(0.17, 0.45, slope + (n_detail - 0.5) * 0.15) * smoothstep(0.5, 3.3, v_world_pos.y);
+	vec3 beach_sand = mix(vec3(0.43, 0.34, 0.21), vec3(0.72, 0.60, 0.41),
+		n_macro * 0.62 + n_detail * 0.27 + sand_ripples * 0.11);
+	vec3 dry_ground = mix(beach_sand, vec3(0.33, 0.32, 0.29) * (0.85 + n_detail * 0.35), dry_rock);
 
-	// Profundezas abissais ficam mais rochosas e escuras
-	float abyss_factor = smoothstep(-23.0, -34.0, v_world_pos.y);
-	vec3 rk_col = mix(rock_color, deep_rock_color, clamp(abyss_factor + (1.0 - n_detail) * 0.35, 0.0, 1.0));
-
-	vec3 base_col = mix(sand_col, rk_col, clamp(rock_mask + abyss_factor * 0.45, 0.0, 1.0));
-
-	// Cáusticas submarinas animadas projetadas nas superfícies voltadas para cima
-	float depth_attenuation = smoothstep(-34.0, -6.0, v_world_pos.y);
-	float up_facing = smoothstep(0.1, 0.75, v_world_normal.y);
-	float caustics = caustic_pattern(xz, TIME * 0.85) * depth_attenuation * up_facing * caustic_strength;
-
-	ALBEDO = base_col + caustic_color * caustics;
+	ALBEDO = mix(base_col + caustic_color * caustics, dry_ground, dry_shore);
 	ROUGHNESS = mix(0.92, 0.78, rock_mask);
 	SPECULAR = 0.25;
 }

@@ -1,6 +1,11 @@
-[gd_scene load_steps=20 format=3 uid="uid://b4m8n6k2w7r1p"]
+[gd_scene load_steps=24 format=3 uid="uid://b4m8n6k2w7r1p"]
 
 [ext_resource type="Script" path="res://scripts/structures/shipwreck_raft.gd" id="1_raft_script"]
+[ext_resource type="PackedScene" path="res://scenes/structures/starter_storage_chest.tscn" id="2_chest"]
+[ext_resource type="Script" path="res://scripts/structures/raft_mast.gd" id="3_mast"]
+[ext_resource type="PackedScene" path="res://scenes/structures/raft_sail.tscn" id="4_sail"]
+[ext_resource type="PackedScene" path="res://scenes/structures/raft_helm.tscn" id="5_helm"]
+[ext_resource type="Shader" path="res://shaders/torn_sail.gdshader" id="6_damaged_cloth"]
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_plank"]
 albedo_color = Color(0.42, 0.28, 0.16, 1)
@@ -10,13 +15,8 @@ roughness = 0.88
 albedo_color = Color(0.31, 0.2, 0.11, 1)
 roughness = 0.92
 
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_crate"]
-albedo_color = Color(0.52, 0.36, 0.2, 1)
-roughness = 0.82
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_cloth"]
-albedo_color = Color(0.78, 0.73, 0.62, 1)
-roughness = 0.95
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_damaged_cloth"]
+shader = ExtResource("6_damaged_cloth")
 
 [sub_resource type="BoxMesh" id="BoxMesh_plank"]
 material = SubResource("StandardMaterial3D_plank")
@@ -26,15 +26,11 @@ size = Vector3(0.62, 0.14, 4.6)
 material = SubResource("StandardMaterial3D_plank_dark")
 size = Vector3(4.6, 0.18, 0.28)
 
-[sub_resource type="BoxMesh" id="BoxMesh_ramp"]
-material = SubResource("StandardMaterial3D_plank")
-size = Vector3(1.4, 0.12, 2.0)
-
 [sub_resource type="CylinderMesh" id="CylinderMesh_mast"]
 material = SubResource("StandardMaterial3D_plank_dark")
 top_radius = 0.12
 bottom_radius = 0.16
-height = 2.7
+height = 4.10
 
 [sub_resource type="CylinderMesh" id="CylinderMesh_mast_base"]
 material = SubResource("StandardMaterial3D_plank")
@@ -42,33 +38,49 @@ top_radius = 0.28
 bottom_radius = 0.32
 height = 0.28
 
-[sub_resource type="BoxMesh" id="BoxMesh_crate"]
-material = SubResource("StandardMaterial3D_crate")
-size = Vector3(0.85, 0.75, 0.85)
+[sub_resource type="PlaneMesh" id="PlaneMesh_torn_cloth"]
+material = SubResource("ShaderMaterial_damaged_cloth")
+size = Vector2(1.68, 1.50)
+subdivide_width = 24
+subdivide_depth = 10
+orientation = 2
 
-[sub_resource type="BoxMesh" id="BoxMesh_sail_remnant"]
-material = SubResource("StandardMaterial3D_cloth")
-size = Vector3(1.5, 0.08, 0.65)
+[sub_resource type="CylinderMesh" id="CylinderMesh_broken_mast"]
+material = SubResource("StandardMaterial3D_plank_dark")
+top_radius = 0.137
+bottom_radius = 0.16
+height = 1.90
+radial_segments = 9
+
+[sub_resource type="PrismMesh" id="PrismMesh_splinter"]
+material = SubResource("StandardMaterial3D_plank")
+size = Vector3(0.12, 0.38, 0.14)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_damaged_yard"]
+material = SubResource("StandardMaterial3D_plank_dark")
+top_radius = 0.042
+bottom_radius = 0.065
+height = 1.95
+radial_segments = 8
+
+[sub_resource type="BoxMesh" id="BoxMesh_helm_mount"]
+material = SubResource("StandardMaterial3D_plank_dark")
+size = Vector3(0.60, 0.052, 0.44)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_deck"]
 size = Vector3(4.6, 0.3, 4.6)
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_ramp"]
-size = Vector3(1.5, 0.15, 2.05)
-
-[sub_resource type="BoxShape3D" id="BoxShape3D_crate"]
-size = Vector3(0.85, 0.75, 0.85)
-
 [sub_resource type="CylinderShape3D" id="CylinderShape3D_mast"]
-height = 2.7
+height = 4.10
+radius = 0.18
+
+[sub_resource type="CylinderShape3D" id="CylinderShape3D_broken_mast"]
+height = 2.07
 radius = 0.18
 
 [sub_resource type="CylinderShape3D" id="CylinderShape3D_mast_base"]
 height = 0.3
 radius = 0.32
-
-[sub_resource type="BoxShape3D" id="BoxShape3D_sail_remnant"]
-size = Vector3(1.5, 0.12, 0.65)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_beam"]
 size = Vector3(4.6, 0.18, 0.28)
@@ -79,26 +91,6 @@ script = ExtResource("1_raft_script")
 [node name="DeckCollision" type="CollisionShape3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 0)
 shape = SubResource("BoxShape3D_deck")
-
-[node name="RampCollision" type="CollisionShape3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 0.898794, -0.438371, 0, 0.438371, 0.898794, 0, -0.29, 3.05)
-shape = SubResource("BoxShape3D_ramp")
-
-[node name="CrateCollision" type="CollisionShape3D" parent="."]
-transform = Transform3D(0.965926, 0, 0.258819, 0, 1, 0, -0.258819, 0, 0.965926, -1.35, 0.55, -1.25)
-shape = SubResource("BoxShape3D_crate")
-
-[node name="MastCollision" type="CollisionShape3D" parent="."]
-transform = Transform3D(0.990268, -0.139173, 0, 0.139173, 0.990268, 0, 0, 0, 1, 1.2, 1.4, -1.1)
-shape = SubResource("CylinderShape3D_mast")
-
-[node name="MastBaseCollision" type="CollisionShape3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.2, 0.28, -1.1)
-shape = SubResource("CylinderShape3D_mast_base")
-
-[node name="SailRemnantCollision" type="CollisionShape3D" parent="."]
-transform = Transform3D(0.939693, 0, -0.34202, 0, 1, 0, 0.34202, 0, 0.939693, 0.85, 0.22, -1.15)
-shape = SubResource("BoxShape3D_sail_remnant")
 
 [node name="BeamFrontCollision" type="CollisionShape3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.02, -1.65)
@@ -150,24 +142,74 @@ mesh = SubResource("BoxMesh_beam")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.02, 1.65)
 mesh = SubResource("BoxMesh_beam")
 
-[node name="BoardingRamp" type="MeshInstance3D" parent="Visuals"]
-transform = Transform3D(1, 0, 0, 0, 0.898794, -0.438371, 0, 0.438371, 0.898794, 0, -0.29, 3.05)
-mesh = SubResource("BoxMesh_ramp")
+[node name="Mast" type="StaticBody3D" parent="."]
+position = Vector3(0, 0.2, -0.9)
+collision_layer = 3
+script = ExtResource("3_mast")
 
-[node name="BrokenMast" type="MeshInstance3D" parent="Visuals"]
-transform = Transform3D(0.990268, -0.139173, 0, 0.139173, 0.990268, 0, 0, 0, 1, 1.2, 1.4, -1.1)
+[node name="MastCollision" type="CollisionShape3D" parent="Mast"]
+position = Vector3(0, 2.05, 0)
+shape = SubResource("CylinderShape3D_mast")
+disabled = true
+
+[node name="BrokenMastCollision" type="CollisionShape3D" parent="Mast"]
+position = Vector3(0, 1.035, 0)
+shape = SubResource("CylinderShape3D_broken_mast")
+
+[node name="MastBaseCollision" type="CollisionShape3D" parent="Mast"]
+position = Vector3(0, 0.13, 0)
+shape = SubResource("CylinderShape3D_mast_base")
+
+[node name="Pole" type="MeshInstance3D" parent="Mast"]
+visible = false
+position = Vector3(0, 2.05, 0)
 mesh = SubResource("CylinderMesh_mast")
 
-[node name="MastBase" type="MeshInstance3D" parent="Visuals"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.2, 0.28, -1.1)
+[node name="MastBase" type="MeshInstance3D" parent="Mast"]
+position = Vector3(0, 0.13, 0)
 mesh = SubResource("CylinderMesh_mast_base")
 
-[node name="SupplyCrate" type="MeshInstance3D" parent="Visuals"]
-transform = Transform3D(0.965926, 0, 0.258819, 0, 1, 0, -0.258819, 0, 0.965926, -1.35, 0.55, -1.25)
-mesh = SubResource("BoxMesh_crate")
+[node name="Sail" parent="Mast" instance=ExtResource("4_sail")]
+position = Vector3(0, 3.08, 0)
+visible = false
 
-[node name="TornSail" type="MeshInstance3D" parent="Visuals"]
-transform = Transform3D(0.939693, 0, -0.34202, 0, 1, 0, 0.34202, 0, 0.939693, 0.85, 0.22, -1.15)
-mesh = SubResource("BoxMesh_sail_remnant")
+[node name="BrokenMast" type="Node3D" parent="Mast"]
+
+[node name="Stump" type="MeshInstance3D" parent="Mast/BrokenMast"]
+position = Vector3(0, 0.95, 0)
+mesh = SubResource("CylinderMesh_broken_mast")
+
+[node name="SplitWoodLeft" type="MeshInstance3D" parent="Mast/BrokenMast"]
+position = Vector3(-0.074, 1.96, 0.045)
+rotation = Vector3(0.10, 0.26, 0.29)
+mesh = SubResource("PrismMesh_splinter")
+
+[node name="SplitWoodRight" type="MeshInstance3D" parent="Mast/BrokenMast"]
+position = Vector3(0.059, 1.91, -0.036)
+rotation = Vector3(-0.16, -0.37, -0.22)
+mesh = SubResource("PrismMesh_splinter")
+
+[node name="DamagedYard" type="Node3D" parent="Mast/BrokenMast"]
+position = Vector3(0.26, 1.59, -0.11)
+rotation = Vector3(0, -0.18, -0.19)
+
+[node name="YardWood" type="MeshInstance3D" parent="Mast/BrokenMast/DamagedYard"]
+rotation = Vector3(0, 0, 1.570796)
+mesh = SubResource("CylinderMesh_damaged_yard")
+
+[node name="TatteredCloth" type="MeshInstance3D" parent="Mast/BrokenMast/DamagedYard"]
+position = Vector3(0.04, -0.75, -0.03)
+mesh = SubResource("PlaneMesh_torn_cloth")
+
+[node name="StarterChest" parent="." instance=ExtResource("2_chest")]
+position = Vector3(-1.35, 0.20, -1.25)
+rotation = Vector3(0, 0.261799, 0)
 
 [node name="PlacedStructures" type="Node3D" parent="."]
+
+[node name="HelmMount" type="MeshInstance3D" parent="Visuals"]
+position = Vector3(0, 0.215, 1.96)
+mesh = SubResource("BoxMesh_helm_mount")
+
+[node name="Helm" parent="." instance=ExtResource("5_helm")]
+position = Vector3(0, 0.20, 1.96)

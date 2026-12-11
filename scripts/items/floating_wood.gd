@@ -7,6 +7,7 @@ extends StaticBody3D
 
 var _base_y: float = 0.0
 var _phase_offset: float = 0.0
+@onready var _seafloor: Node = get_tree().get_first_node_in_group("seafloor")
 
 
 func _ready() -> void:
@@ -17,8 +18,10 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	# Deriva suave na correnteza
-	global_position.x += drift_velocity.x * delta
-	global_position.z += drift_velocity.z * delta
+	var next_position: Vector3 = global_position + drift_velocity * delta
+	if not is_instance_valid(_seafloor) or float(_seafloor.call("get_seafloor_height", next_position.x, next_position.z)) < _base_y - 0.15:
+		global_position.x = next_position.x
+		global_position.z = next_position.z
 
 	# Acompanha a altura das ondas do shader
 	var t: float = Time.get_ticks_msec() * 0.001
