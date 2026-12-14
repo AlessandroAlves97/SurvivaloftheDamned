@@ -51,6 +51,8 @@ func _add_status(status_name: String, icon: Texture2D) -> TextureProgressBar:
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.accessibility_name = status_name
 	bar.fill_mode = TextureProgressBar.FILL_BOTTOM_TO_TOP
+	bar.nine_patch_stretch = true
+	bar.custom_minimum_size = Vector2(48, 48)
 	bar.step = 0.0
 	bar.texture_under = icon
 	bar.texture_progress = icon
@@ -61,7 +63,7 @@ func _add_status(status_name: String, icon: Texture2D) -> TextureProgressBar:
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.add_theme_font_size_override("font_size", 16)
+	label.add_theme_font_size_override("font_size", 14)
 	label.add_theme_color_override("font_outline_color", Color(0.02, 0.04, 0.07))
 	label.add_theme_constant_override("outline_size", 5)
 	bar.add_child(label)
@@ -73,8 +75,11 @@ func _update_status(bar: TextureProgressBar, value: float, maximum: float,
 		fill_color: Color, low_threshold: int) -> void:
 	var percent: float = clampf(value / maximum, 0.0, 1.0) * 100.0 if maximum > 0.0 else 0.0
 	var is_low: bool = percent <= low_threshold
+	var tint := LOW_COLOR if is_low else fill_color
+	if roundi(bar.value) == roundi(percent) and bar.tint_progress == tint:
+		return
 	bar.value = percent
-	bar.tint_progress = LOW_COLOR if is_low else fill_color
+	bar.tint_progress = tint
 
 	var panel := bar.get_parent() as PanelContainer
 	var frame: StyleBoxFlat = _low_frame if is_low else _normal_frame

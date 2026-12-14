@@ -1,20 +1,22 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Shader" path="res://shaders/raft_sail.gdshader" id="1_cloth"]
+
+[ext_resource type="Shader" path="res://shaders/timber.gdshader" id="2_spar"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_sail"]
 shader = ExtResource("1_cloth")
 
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_yard"]
-albedo_color = Color(0.36, 0.22, 0.11, 1)
-roughness = 0.9
+[sub_resource type="ShaderMaterial" id="Spar"]
+shader = ExtResource("2_spar")
+shader_parameter/spar = true
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_canvas"]
 albedo_color = Color(0.77, 0.66, 0.49, 1)
 roughness = 0.97
 
 [sub_resource type="CylinderMesh" id="CylinderMesh_yard"]
-material = SubResource("StandardMaterial3D_yard")
+material = SubResource("Spar")
 top_radius = 0.06
 bottom_radius = 0.06
 height = 2.8

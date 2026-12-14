@@ -63,7 +63,7 @@ func _build_slots(grid: GridContainer, slots: Array[ItemSlot], in_bag: bool) -> 
 	var rows: int = maxi(2, ceili(float(Catalog.ITEMS.size()) / grid.columns))
 	for index in range(rows * grid.columns):
 		var slot := ItemSlot.new()
-		slot.custom_minimum_size = Vector2(66, 61)
+		slot.custom_minimum_size = Vector2(56, 55)
 		slot.focus_mode = Control.FOCUS_NONE
 		slot.draggable = true
 		slot.storage_side = ItemSlot.StorageSide.INVENTORY if in_bag else ItemSlot.StorageSide.CONTAINER

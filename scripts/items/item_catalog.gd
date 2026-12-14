@@ -28,7 +28,7 @@ const ITEMS := {
 	},
 	"fishing_rod": {
 		"name": "Vara de pesca",
-		"description": "Vara improvisada com carretel. Equipe e pressione G na superfície. A chance de pegar um peixe aumenta à noite.",
+		"description": "Mire em água livre e aperte G para lançar. Quando a boia afundar, aperte G de novo. À noite, a fisgada vem mais cedo.",
 		"icon": preload("res://assets/ui/items/fishing_rod.png"),
 	},
 	"helm": {
@@ -86,7 +86,49 @@ const ITEMS := {
 		"description": "Peixe preparado na fogueira. Comer recupera 55 pontos de fome e 8 de vida.",
 		"icon": preload("res://assets/ui/items/cooked_fish.svg"),
 	},
+	"compass": {
+		"name": "Bússola náutica",
+		"description": "Resgatada de um acampamento abandonado. Equipe na barra rápida. A ponta vermelha aponta para o norte e a marca na borda indica seu rumo.",
+		"icon": preload("res://assets/ui/items/compass.svg"),
+	},
+	"coconut": {
+		"name": "Coco",
+		"description": "A polpa sacia a fome e a água repõe a hidratação. Guarde um broto para plantar.",
+		"icon": preload("res://assets/ui/items/coconut.svg"),
+	},
+	"banana": {
+		"name": "Banana",
+		"description": "Doce e nutritiva. Ao comer, você separa uma muda de bananeira.",
+		"icon": preload("res://assets/ui/items/banana.svg"),
+	},
+	"apple": {
+		"name": "Maçã",
+		"description": "Fruta suculenta. Guarde a semente para iniciar um pomar.",
+		"icon": preload("res://assets/ui/items/apple.svg"),
+	},
+	"coconut_seed": {
+		"name": "Broto de coqueiro",
+		"description": "Equipe na barra rápida e clique em solo seco e livre na ilha para plantar.",
+		"icon": preload("res://assets/ui/items/coconut_seed.svg"),
+	},
+	"banana_seed": {
+		"name": "Muda de bananeira",
+		"description": "Equipe na barra rápida e clique em solo seco e livre na ilha para plantar.",
+		"icon": preload("res://assets/ui/items/banana_seed.svg"),
+	},
+	"apple_seed": {
+		"name": "Semente de maçã",
+		"description": "Equipe na barra rápida e clique em solo seco e livre na ilha para plantar.",
+		"icon": preload("res://assets/ui/items/apple_seed.svg"),
+	},
 }
+
+const FRUITS := {
+	"coconut": {"hunger": 18.0, "thirst": 28.0, "seed": "coconut_seed"},
+	"banana": {"hunger": 26.0, "thirst": 5.0, "seed": "banana_seed"},
+	"apple": {"hunger": 20.0, "thirst": 12.0, "seed": "apple_seed"},
+}
+const SEEDS := {"coconut_seed": "coconut", "banana_seed": "banana", "apple_seed": "apple"}
 
 const RECIPES := {
 	"axe": {"wood": 2, "fiber": 2, "stone": 1},

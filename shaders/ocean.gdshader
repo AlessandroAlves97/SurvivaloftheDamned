@@ -1,51 +1,59 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_always, cull_disabled, diffuse_burley, specular_schlick_ggx;
 
-uniform vec3 shallow_color : source_color = vec3(0.06, 0.38, 0.48);
-uniform vec3 deep_color : source_color = vec3(0.02, 0.12, 0.22);
-uniform vec3 foam_color : source_color = vec3(0.75, 0.88, 0.92);
-uniform float wave_height : hint_range(0.0, 2.0) = 0.25;
-uniform float wave_speed : hint_range(0.0, 5.0) = 1.2;
-uniform float roughness : hint_range(0.0, 1.0) = 0.15;
-
-varying float v_height;
-varying vec3 v_world_pos;
-
-float get_wave(vec2 pos, float time) {
-	float w1 = sin(pos.x * 0.4 + time * wave_speed) * cos(pos.y * 0.3 + time * wave_speed * 0.8);
-	float w2 = sin((pos.x * 0.7 - pos.y * 0.5) + time * wave_speed * 1.3) * 0.5;
-	float w3 = cos(pos.x * 1.5 + pos.y * 1.2 - time * wave_speed * 1.7) * 0.25;
-	return (w1 + w2 + w3) * wave_height;
-}
+uniform vec3 shallow_color : source_color;
+uniform vec3 deep_color : source_color;
+uniform vec3 foam_color : source_color;
+uniform float roughness : hint_range(0.0, 1.0) = 0.21;
+uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, filter_nearest;
+uniform sampler2D swell : repeat_enable, filter_linear_mipmap;
+uniform vec4 waves[3];
+uniform float grid_step = 0.5;
+uniform float wave_time = 0.0;
+varying vec2 sea_pos;
 
 void vertex() {
-	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	float h = get_wave(v_world_pos.xz, TIME);
-	VERTEX.y += h;
-	v_height = h;
-
-	// Aproximação da normal das ondas por diferenças finitas
-	float eps = 0.25;
-	float hx = get_wave(v_world_pos.xz + vec2(eps, 0.0), TIME);
-	float hz = get_wave(v_world_pos.xz + vec2(0.0, eps), TIME);
-	NORMAL = normalize(vec3(h - hx, eps, h - hz));
+	// Keep a half-metre grid around the swimmer and stretch only the horizon.
+	vec2 cell = VERTEX.xz * (90.0 / 600.0);
+	vec2 outer = max((abs(cell) - 60.0) / 30.0, vec2(0.0));
+	VERTEX.xz = cell * grid_step + sign(cell) * outer * outer * outer * (600.0 - 90.0 * grid_step);
+	sea_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
+	vec2 slope = vec2(0.0);
+	float h = 0.0;
+	for (int i = 0; i < 3; i++) {
+		vec4 wave = waves[i];
+		float phase = dot(wave.xy, sea_pos) + wave.z * wave_time;
+		h += wave.w * sin(phase);
+		slope += wave.xy * wave.w * cos(phase);
+	}
+	float fade = 1.0 - smoothstep(30.0, 90.0, length(VERTEX.xz));
+	VERTEX.y += h * fade;
+	NORMAL = normalize(vec3(-slope.x * fade, 1.0, -slope.y * fade));
 }
 
 void fragment() {
-	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	float crest = smoothstep(wave_height * 0.6, wave_height * 1.3, v_height);
-
-	vec3 water_col = mix(shallow_color, deep_color, fresnel);
-	water_col = mix(water_col, foam_color, crest * 0.35);
-
-	if (!FRONT_FACING) {
-		// Visão de baixo d'água olhando para a superfície
-		water_col = mix(vec3(0.04, 0.28, 0.38), vec3(0.2, 0.55, 0.68), 1.0 - fresnel);
+	float near_detail = 1.0 - smoothstep(22.0, 100.0, -VERTEX.z);
+	vec2 noise_uv = sea_pos * vec2(0.082, 0.15);
+	vec2 ripples = vec2(texture(swell, noise_uv + wave_time * vec2(0.012, -0.022)).r,
+		texture(swell, noise_uv.yx * 1.36 - wave_time * vec2(0.014, 0.008)).r);
+	vec2 detail = (ripples - 0.5) * 0.26 * near_detail;
+	NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX) * vec3(detail.x, 0.0, detail.y));
+	float fresnel = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 3.0);
+	if (FRONT_FACING) {
+		float z = texture(depth_texture, SCREEN_UV).r;
+		vec4 bottom = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, mix(CLIP_SPACE_FAR, 1.0, z), 1.0);
+		float thickness = max(VERTEX.z - bottom.z / max(bottom.w, 0.00001), 0.0);
+		float deep = smoothstep(0.2, 12.5, thickness);
+		float swash = 0.075 + 0.06 * sin(wave_time * 1.7 + sea_pos.x * 1.7 + sea_pos.y);
+		float edge = 1.0 - smoothstep(0.02, swash + ripples.x * 0.36, thickness);
+		float foam = edge * smoothstep(0.34, 0.83, ripples.y + edge * 0.12);
+		vec3 water = mix(shallow_color, deep_color, 0.8 * deep + 0.2 * fresnel);
+		ALBEDO = mix(water, foam_color, foam);
+		ALPHA = mix(0.42, 0.91, deep) + (1.0 - deep) * max(foam, fresnel) * 0.54;
+	} else {
+		ALBEDO = mix(vec3(0.04, 0.28, 0.38), vec3(0.2, 0.55, 0.68), 1.0 - fresnel);
+		ALPHA = 0.75;
 	}
-
-	ALBEDO = water_col;
 	ROUGHNESS = roughness;
-	METALLIC = 0.1;
-	SPECULAR = 0.7;
-	ALPHA = FRONT_FACING ? 0.88 : 0.75;
+	SPECULAR = 0.46;
 }

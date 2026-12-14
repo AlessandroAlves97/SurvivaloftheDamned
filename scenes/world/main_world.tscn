@@ -1,4 +1,4 @@
-[gd_scene load_steps=16 format=3 uid="uid://d3x7n5m1q9v8w"]
+[gd_scene load_steps=18 format=3 uid="uid://d3x7n5m1q9v8w"]
 
 [ext_resource type="Script" path="res://scripts/world/ocean_environment.gd" id="1_ocean_env"]
 [ext_resource type="Shader" path="res://shaders/ocean.gdshader" id="2_ocean_shader"]
@@ -8,12 +8,28 @@
 [ext_resource type="Script" path="res://scripts/world/seafloor_generator.gd" id="6_seafloor_gen"]
 [ext_resource type="Script" path="res://scripts/world/day_night_cycle.gd" id="7_day_night"]
 [ext_resource type="Shader" path="res://shaders/ocean_sky.gdshader" id="8_ocean_sky"]
+[ext_resource type="Script" path="res://scripts/world/ocean_surface.gd" id="9_surface"]
+[ext_resource type="Script" path="res://scripts/items/salvage_barrel.gd" id="10_barrel"]
+
+[sub_resource type="FastNoiseLite" id="Noise_wind"]
+seed = 13291
+frequency = 0.034
+fractal_octaves = 4
+
+[sub_resource type="NoiseTexture2D" id="Texture_wind"]
+seamless = true
+width = 256
+height = 256
+noise = SubResource("Noise_wind")
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_sky"]
 shader = ExtResource("8_ocean_sky")
+shader_parameter/cloud_noise = SubResource("Texture_wind")
 
 [sub_resource type="Sky" id="Sky_main"]
 sky_material = SubResource("ShaderMaterial_sky")
+radiance_size = 1
+process_mode = 1
 
 [sub_resource type="Environment" id="Environment_main"]
 background_mode = 2
@@ -30,28 +46,17 @@ fog_sky_affect = 0.25
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_ocean"]
 render_priority = 0
 shader = ExtResource("2_ocean_shader")
-shader_parameter/shallow_color = Color(0.06, 0.38, 0.48, 1)
-shader_parameter/deep_color = Color(0.02, 0.12, 0.22, 1)
-shader_parameter/foam_color = Color(0.75, 0.88, 0.92, 1)
-shader_parameter/wave_height = 0.14
-shader_parameter/wave_speed = 1.1
-shader_parameter/roughness = 0.15
+shader_parameter/shallow_color = Color(0.075, 0.6, 0.59, 1)
+shader_parameter/deep_color = Color(0.03, 0.22, 0.33, 1)
+shader_parameter/foam_color = Color(0.80, 0.95, 0.93, 1)
+shader_parameter/swell = SubResource("Texture_wind")
+shader_parameter/roughness = 0.23
 
 [sub_resource type="PlaneMesh" id="PlaneMesh_ocean"]
 material = SubResource("ShaderMaterial_ocean")
 size = Vector2(1200, 1200)
-subdivide_width = 180
-subdivide_depth = 180
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_debris"]
-albedo_color = Color(0.38, 0.24, 0.13, 1)
-roughness = 0.9
-
-[sub_resource type="CylinderMesh" id="CylinderMesh_floating_barrel"]
-material = SubResource("StandardMaterial3D_debris")
-top_radius = 0.35
-bottom_radius = 0.35
-height = 0.95
+subdivide_width = 179
+subdivide_depth = 179
 
 [node name="MainWorld" type="Node3D"]
 script = ExtResource("1_ocean_env")
@@ -64,12 +69,16 @@ transform = Transform3D(-0.866025, -0.383022, 0.321394, 0, 0.642788, 0.766044, -
 light_color = Color(1, 0.96, 0.88, 1)
 light_energy = 1.25
 shadow_enabled = true
+directional_shadow_mode = 1
+directional_shadow_max_distance = 47.0
 
 [node name="MoonLight" type="DirectionalLight3D" parent="."]
 light_color = Color(0.68, 0.80, 1, 1)
 light_energy = 0.0
 light_specular = 0.16
 shadow_enabled = true
+directional_shadow_mode = 1
+directional_shadow_max_distance = 47.0
 
 [node name="DayNightCycle" type="Node" parent="." node_paths=PackedStringArray("sun", "moon", "world_environment")]
 script = ExtResource("7_day_night")
@@ -83,7 +92,9 @@ ignore_time_scale = true
 autostart = true
 
 [node name="OceanSurface" type="MeshInstance3D" parent="."]
+cast_shadow = 0
 mesh = SubResource("PlaneMesh_ocean")
+script = ExtResource("9_surface")
 
 [node name="SeaFloor" type="StaticBody3D" parent="."]
 script = ExtResource("6_seafloor_gen")
@@ -107,9 +118,11 @@ transform = Transform3D(0.34202, 0, -0.939693, 0, 1, 0, 0.939693, 0, 0.34202, 10
 [node name="FloatingWood5" parent="FloatingDebris" instance=ExtResource("5_floating_wood")]
 transform = Transform3D(0.766044, 0, 0.642788, 0, 1, 0, -0.642788, 0, 0.766044, -2.0, 0, -12.5)
 
-[node name="FloatingBarrel" type="MeshInstance3D" parent="FloatingDebris"]
-transform = Transform3D(0.173648, -0.984808, 0, 0.984808, 0.173648, 0, 0, 0, 1, -4.2, -0.05, 5.1)
-mesh = SubResource("CylinderMesh_floating_barrel")
+[node name="FloatingBarrel" type="StaticBody3D" parent="FloatingDebris"]
+position = Vector3(-4.2, -0.05, 5.1)
+collision_layer = 2
+collision_mask = 0
+script = ExtResource("10_barrel")
 
 [node name="Player" parent="." instance=ExtResource("4_player_scene")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 1.18)

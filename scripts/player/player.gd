@@ -1,10 +1,16 @@
 extends CharacterBody3D
 
 const STORAGE_CHEST_SCENE := preload("res://scenes/structures/storage_chest.tscn")
+const SurvivalOverlay := preload("res://scripts/ui/survival_overlay.gd")
+const NavigationInstruments := preload("res://scripts/items/navigation_instruments.gd")
 const StatusBars := preload("res://scripts/ui/status_bars.gd")
 const BubbleParticles := preload("res://scripts/effects/bubbles.gd")
 const DayNightCycle := preload("res://scripts/world/day_night_cycle.gd")
 const GreatWhiteShark := preload("res://scripts/creatures/great_white_shark.gd")
+const FruitModels := preload("res://scripts/items/fruit_models.gd")
+const FishModels := preload("res://scripts/creatures/fish_models.gd")
+const FishingKit := preload("res://scripts/items/fishing_kit.gd")
+const LineFishing := preload("res://scripts/player/line_fishing.gd")
 const Catalog := preload("res://scripts/items/item_catalog.gd")
 const InventoryMenu := preload("res://scripts/ui/inventory_menu.gd")
 const ChestMenu := preload("res://scripts/ui/chest_menu.gd")
@@ -40,6 +46,7 @@ const FIRE_IGNITION_TIME := 1.13
 ## Define quais itens leves/pequenos podem ser segurados diretamente nas mãos em 1ª pessoa
 ## (Estruturas pesadas/grandes como o "chest" ficam false e usam preview de posicionamento)
 const ITEM_HOLDABLE: Dictionary = {
+	"compass": true,
 	"wood": true,
 	"axe": true,
 	"pickaxe": true,
@@ -90,22 +97,16 @@ var thirst: float = 100.0
 @export var sea_water_thirst_penalty: float = 5.0
 
 ## Sistema de Inventário e HotBar (Slots 0 a 5 -> Teclas 1 a 6)
-var inventory: Dictionary = {
-	"wood": 0,
-	"fiber": 0,
-	"stone": 0,
-	"axe": 0,
-	"pickaxe": 0,
-	"fish": 0,
-	"paddle": 0,
-	"chest": 0,
-	"water_bottle": 0,
-	"fishing_rod": 0,
-	"helm": 0
-}
+var inventory: Dictionary = {}
 var hotbar: Array[String] = ["", "", "", "", "", ""]
 var selected_hotbar_slot: int = 0
+var _pending_seed := ""
+var _held_fruit := MeshInstance3D.new()
 var held_fish: Node3D = null
+var _fishing := LineFishing.new()
+var _instruments := NavigationInstruments.new()
+var _rod: Node3D
+var _bottle: Node3D
 
 var _walk_bob_cycle: float = 0.0
 var _swim_stroke_cycle: float = 0.0
@@ -145,14 +146,8 @@ var _boarding_progress: float = 0.0
 var _current_interactable: Node = null
 var _active_chest: StorageChest = null
 var _feedback_timer: float = 0.0
-var _damage_flash_alpha: float = 0.0
 var _poison_timer: float = 0.0
 var _urchin_check_timer: float = 0.0
-var _death_pulse_cycle: float = 0.0
-var _damage_overlay: ColorRect = null
-var _death_screen: ColorRect = null
-var _death_reason_label: Label = null
-var _death_prompt_label: Label = null
 
 @onready var head: Node3D = $Head
 @onready var camera: Camera3D = $Head/Camera3D
@@ -174,6 +169,7 @@ var _death_prompt_label: Label = null
 @onready var raft := get_tree().get_first_node_in_group("raft") as ShipwreckRaft
 @onready var placement_preview: MeshInstance3D = $PlacementPreview
 
+@onready var hud: SurvivalOverlay = $HUD
 @onready var underwater_overlay: ColorRect = $HUD/UnderwaterOverlay
 @onready var interaction_label: Label = $HUD/InteractionLabel
 @onready var feedback_label: Label = $HUD/FeedbackLabel
@@ -200,145 +196,35 @@ var _death_prompt_label: Label = null
 
 func _ready() -> void:
 	add_to_group("player")
+	for item: String in Catalog.ITEMS:
+		inventory[item] = 0
+	_instruments.fit(left_arm, right_hand)
+	_rod = FishingKit.make_rod(right_hand)
+	_bottle = FishingKit.make_bottle(right_hand)
+	add_child(_fishing)
+	_fishing.message.connect(_show_feedback)
+	_fishing.caught.connect(_on_fish_caught)
 	shark_attack_ray.add_exception(self)
 	_ensure_input_actions()
 	_build_held_fish_model()
 	_build_survival_view_items()
 	inventory_menu.setup_hotbar(hotbar_slots_container, HOTBAR_SIZE)
-	_build_death_screen_ui()
 	_connect_ui_signals()
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	_refresh_items()
 
 
-func _build_death_screen_ui() -> void:
-	var hud_node := get_node_or_null("HUD") as CanvasLayer
-	if not hud_node:
-		return
-
-	# Flash vermelho de dano (mordida de tubarão, veneno, sufocamento)
-	_damage_overlay = ColorRect.new()
-	_damage_overlay.name = "DamageOverlay"
-	_damage_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_damage_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_damage_overlay.color = Color(0.82, 0.04, 0.04, 0.0)
-	hud_node.add_child(_damage_overlay)
-
-	# Tela de Morte (Death Screen) em tela cheia
-	_death_screen = ColorRect.new()
-	_death_screen.name = "DeathScreen"
-	_death_screen.visible = false
-	_death_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_death_screen.color = Color(0.06, 0.01, 0.02, 0.90)
-	hud_node.add_child(_death_screen)
-
-	var center_box := CenterContainer.new()
-	center_box.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_death_screen.add_child(center_box)
-
-	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(560, 290)
-	var card_style := StyleBoxFlat.new()
-	card_style.bg_color = Color(0.11, 0.03, 0.04, 0.96)
-	card_style.border_width_left = 2
-	card_style.border_width_top = 2
-	card_style.border_width_right = 2
-	card_style.border_width_bottom = 2
-	card_style.border_color = Color(0.85, 0.18, 0.18, 0.9)
-	card_style.corner_radius_top_left = 10
-	card_style.corner_radius_top_right = 10
-	card_style.corner_radius_bottom_right = 10
-	card_style.corner_radius_bottom_left = 10
-	card.add_theme_stylebox_override("panel", card_style)
-	center_box.add_child(card)
-
-	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 32)
-	margin.add_theme_constant_override("margin_top", 28)
-	margin.add_theme_constant_override("margin_right", 32)
-	margin.add_theme_constant_override("margin_bottom", 28)
-	card.add_child(margin)
-
-	var vbox := VBoxContainer.new()
-	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	vbox.add_theme_constant_override("separation", 18)
-	margin.add_child(vbox)
-
-	var title_lbl := Label.new()
-	title_lbl.text = "VOCÊ MORREU"
-	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title_lbl.add_theme_font_size_override("font_size", 38)
-	title_lbl.add_theme_color_override("font_color", Color(0.98, 0.22, 0.22, 1.0))
-	title_lbl.add_theme_constant_override("outline_size", 6)
-	title_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.95))
-	vbox.add_child(title_lbl)
-
-	_death_reason_label = Label.new()
-	_death_reason_label.text = "Causa da morte: Desconhecida"
-	_death_reason_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_death_reason_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_death_reason_label.add_theme_font_size_override("font_size", 20)
-	_death_reason_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.55, 1.0))
-	vbox.add_child(_death_reason_label)
-
-	var penalty_lbl := Label.new()
-	penalty_lbl.text = "Todo o seu inventário foi perdido nas profundezas do oceano."
-	penalty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	penalty_lbl.add_theme_font_size_override("font_size", 15)
-	penalty_lbl.add_theme_color_override("font_color", Color(0.78, 0.78, 0.82, 0.9))
-	vbox.add_child(penalty_lbl)
-
-	_death_prompt_label = Label.new()
-	_death_prompt_label.text = "Pressione [ESPAÇO] para renascer"
-	_death_prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_death_prompt_label.add_theme_font_size_override("font_size", 22)
-	_death_prompt_label.add_theme_color_override("font_color", Color(0.95, 0.98, 1.0, 1.0))
-	_death_prompt_label.add_theme_constant_override("outline_size", 4)
-	_death_prompt_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	vbox.add_child(_death_prompt_label)
-
-
 func _build_held_fish_model() -> void:
-	if not right_hand:
-		return
-	held_fish = Node3D.new()
+	held_fish = FishModels.catch_model()
 	held_fish.name = "HeldFish"
-	held_fish.visible = false
+	held_fish.hide()
+	held_fish.scale = Vector3.ONE * 0.46
+	held_fish.position = Vector3(-0.02, 0.04, -0.065)
+	held_fish.rotation_degrees = Vector3(18.0, 28.0, -12.0)
 	right_hand.add_child(held_fish)
-
-	var body_mat := StandardMaterial3D.new()
-	body_mat.albedo_color = Color(0.12, 0.58, 0.86)
-	body_mat.metallic = 0.25
-	body_mat.roughness = 0.28
-
-	var fin_mat := StandardMaterial3D.new()
-	fin_mat.albedo_color = Color(0.98, 0.80, 0.18)
-	fin_mat.roughness = 0.35
-
-	var body := MeshInstance3D.new()
-	var sph := SphereMesh.new()
-	sph.radius = 0.08
-	sph.height = 0.16
-	sph.material = body_mat
-	body.mesh = sph
-	body.scale = Vector3(0.55, 0.85, 1.65)
-	held_fish.add_child(body)
-
-	var dorsal := MeshInstance3D.new()
-	var d_box := BoxMesh.new()
-	d_box.size = Vector3(0.014, 0.065, 0.11)
-	d_box.material = fin_mat
-	dorsal.mesh = d_box
-	dorsal.position = Vector3(0.0, 0.065, 0.01)
-	held_fish.add_child(dorsal)
-
-	var tail := MeshInstance3D.new()
-	var t_box := BoxMesh.new()
-	t_box.size = Vector3(0.014, 0.11, 0.09)
-	t_box.material = fin_mat
-	tail.mesh = t_box
-	tail.position = Vector3(0.0, 0.0, 0.14)
-	held_fish.add_child(tail)
+	_held_fruit.position = Vector3(-0.02, 0.043, -0.067)
+	_held_fruit.hide()
+	right_hand.add_child(_held_fruit)
 
 
 func _build_survival_view_items() -> void:
@@ -396,6 +282,7 @@ func _connect_ui_signals() -> void:
 	back_btn.pressed.connect(_close_options)
 	sens_slider.value_changed.connect(_on_sens_changed)
 	fov_slider.value_changed.connect(_on_fov_changed)
+	pause_options_box.get_node("Graphics").item_selected.connect(_on_graphics_changed)
 	pause_menu.visibility_changed.connect(_update_hud)
 
 	inventory_menu.hotbar_slot_pressed.connect(_on_hotbar_slot_pressed)
@@ -408,6 +295,7 @@ func _connect_ui_signals() -> void:
 	chest_menu.transfer_requested.connect(_transfer_chest_item)
 	chest_menu.close_requested.connect(_close_all_submenus)
 	chest_menu.visibility_changed.connect(_update_hud)
+	chest_menu.visibility_changed.connect(func(): $HUD/HotBarPanel.visible = not chest_menu.visible)
 
 
 func _input(event: InputEvent) -> void:
@@ -433,7 +321,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel"):
+	if event.is_action_pressed("ui_cancel") and not is_dead:
 		if inventory_menu.visible or chest_menu.visible:
 			_close_all_submenus()
 		elif pause_menu.visible:
@@ -467,14 +355,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		head.rotation.x = clampf(head.rotation.x, deg_to_rad(-89.0), deg_to_rad(89.0))
 
 	elif event.is_action_pressed("interact"):
+		if not is_instance_valid(_current_interactable) or _current_interactable.is_queued_for_deletion():
+			return
 		if raft and raft.helm.installed and _current_interactable == raft.helm and _can_use_helm():
 			_at_helm = true
 			velocity = Vector3.ZERO
-		elif _current_interactable and _current_interactable.has_method("interact"):
+		elif _current_interactable.has_method("interact"):
 			_current_interactable.interact(self)
 
 	elif event.is_action_pressed("eat_item"):
-		_consume_equipped_fish()
+		_consume_food(_get_equipped_item())
 
 	elif event.is_action_pressed("drink_water"):
 		var eq: String = _get_equipped_item()
@@ -484,7 +374,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if is_head_underwater:
 				_show_feedback("Suba à superfície para pescar.")
 			else:
-				_try_fish()
+				_fishing.request_action()
 		elif eq.is_empty() and is_head_underwater:
 			_drink_seawater()
 
@@ -497,8 +387,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_try_place_equipped_item(eq)
 			elif eq == "helm":
 				_try_install_equipped_helm()
-			elif eq == "fish" or eq == "cooked_fish":
-				_consume_equipped_fish()
+			elif Catalog.SEEDS.has(eq):
+				_pending_seed = eq
+			elif Catalog.FRUITS.has(eq) or eq == "fish" or eq == "cooked_fish":
+				_consume_food(eq)
 			elif (TOOL_SWINGS.has(eq) and not is_swimming) or WEAPON_SWINGS.has(eq):
 				_start_swing(eq)
 			elif eq.is_empty():
@@ -512,7 +404,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if _get_equipped_item() == "spear":
 				_start_swing("spear_throw")
 			else:
-				_consume_equipped_fish()
+				_consume_food(_get_equipped_item())
 
 
 func _process(delta: float) -> void:
@@ -521,19 +413,7 @@ func _process(delta: float) -> void:
 		if _feedback_timer <= 0.0 and feedback_label:
 			feedback_label.text = ""
 
-	if _damage_flash_alpha > 0.0:
-		_damage_flash_alpha = move_toward(_damage_flash_alpha, 0.0, delta * 1.4)
-		if _damage_overlay:
-			_damage_overlay.color = Color(0.82, 0.04, 0.04, _damage_flash_alpha)
-
-	if get_tree().paused:
-		return
-
-	if is_dead:
-		_death_pulse_cycle = wrapf(_death_pulse_cycle + delta * 3.2, 0.0, TAU)
-		if _death_prompt_label:
-			var pulse: float = 0.65 + (sin(_death_pulse_cycle) * 0.5 + 0.5) * 0.35
-			_death_prompt_label.modulate = Color(1.0, 1.0, 1.0, pulse)
+	if get_tree().paused or is_dead:
 		return
 
 	_update_placement_preview()
@@ -546,6 +426,15 @@ func _physics_process(delta: float) -> void:
 		return
 
 	_update_water_state()
+	var equipped: String = _get_equipped_item()
+	if not _pending_seed.is_empty():
+		if equipped == _pending_seed and not (is_boarding or _at_helm or _igniting_fire or _is_any_menu_open()):
+			_plant(equipped)
+		_pending_seed = ""
+	if equipped != "fishing_rod" or is_head_underwater or is_boarding or _at_helm or _igniting_fire or _is_any_menu_open():
+		_fishing.cancel()
+	else:
+		_fishing.advance(delta, camera, self, _rod, day_night and day_night.is_night)
 	_advance_ignition(delta)
 	_advance_tool_swing(delta)
 	if is_boarding:
@@ -553,8 +442,6 @@ func _physics_process(delta: float) -> void:
 		_update_water_state()
 		_process_survival(delta)
 		return
-
-	var equipped: String = _get_equipped_item()
 
 	if _at_helm and not _can_use_helm():
 		_leave_helm()
@@ -631,7 +518,7 @@ func _process_raft_controls(equipped: String, delta: float) -> void:
 		return
 
 	var direction: float = 0.0
-	if equipped == "paddle":
+	if equipped == "paddle" and not Input.is_action_pressed("check_watch"):
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 			direction = 1.0
 		elif Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
@@ -665,6 +552,7 @@ func _try_auto_board(input_dir: Vector2) -> void:
 	_boarding_start = raft.to_local(global_position)
 	_boarding_progress = 0.0
 	is_boarding = true
+	_fishing.cancel()
 	velocity = Vector3.ZERO
 	paddle_holder.advance_stroke(Vector3.ZERO, 0.0, 0.0, 0.0)
 
@@ -710,7 +598,7 @@ func _leave_helm() -> void:
 
 
 func is_item_holdable(item_id: String) -> bool:
-	return bool(ITEM_HOLDABLE.get(item_id, false))
+	return Catalog.FRUITS.has(item_id) or bool(ITEM_HOLDABLE.get(item_id, false))
 
 
 func _start_swing(action: String) -> void:
@@ -850,7 +738,14 @@ func _get_tool_target(tool: String) -> Node:
 
 
 func _animate_first_person_hands(delta: float) -> void:
-	var equipped: String = "" if _at_helm or is_boarding or _igniting_fire else _get_equipped_item()
+	var equipped: String = "" if is_boarding or _igniting_fire else _get_equipped_item()
+	if _at_helm and equipped != "compass":
+		equipped = ""
+	if day_night:
+		_instruments.update_time(day_night.time_of_day)
+	_instruments.compass.visible = equipped == "compass"
+	_rod.visible = equipped == "fishing_rod" and not is_head_underwater
+	_bottle.visible = equipped == "water_bottle"
 	var spear_released: bool = _spear_was_released()
 	for item: String in _held_weapons:
 		_held_weapons[item].visible = equipped == item and not (item == "spear" and spear_released)
@@ -859,6 +754,7 @@ func _animate_first_person_hands(delta: float) -> void:
 	if is_boarding:
 		held_wood.hide()
 		held_fish.hide()
+		_held_fruit.hide()
 		held_axe.hide()
 		held_pickaxe.hide()
 		paddle_holder.stow()
@@ -868,7 +764,8 @@ func _animate_first_person_hands(delta: float) -> void:
 	var active_hand_item: String = equipped if holdable else ""
 
 	# Dispara uma leve animação de transição nos braços ao trocar o item exibido
-	if active_hand_item != _last_displayed_item:
+	var changed_item := active_hand_item != _last_displayed_item
+	if changed_item:
 		_last_displayed_item = active_hand_item
 		_equip_dip = 1.0
 
@@ -879,7 +776,8 @@ func _animate_first_person_hands(delta: float) -> void:
 	var total_speed: float = velocity.length()
 
 	# Atualiza visibilidade dos itens leves seguráveis nas mãos
-	var show_paddle: bool = (active_hand_item == "paddle") and not is_swimming
+	var reading_watch := Input.is_action_pressed("check_watch") and not _is_any_menu_open() and not _igniting_fire
+	var show_paddle: bool = active_hand_item == "paddle" and not is_swimming and not reading_watch
 	var show_wood: bool = (active_hand_item == "wood")
 	var show_fish: bool = active_hand_item == "fish" or active_hand_item == "cooked_fish"
 	var show_axe: bool = (active_hand_item == "axe") and not is_swimming
@@ -894,14 +792,14 @@ func _animate_first_person_hands(delta: float) -> void:
 			# ficando claramente visível na tela em uma pegada humana natural
 			held_wood.position = Vector3(-0.025, 0.045, -0.055)
 			held_wood.rotation_degrees = Vector3(46.0, 14.0, 22.0)
-	if held_fish:
-		held_fish.visible = show_fish
-		if show_fish:
-			var food_material: Material = _cooked_fish_material if equipped == "cooked_fish" else null
-			for part: MeshInstance3D in held_fish.get_children():
-				part.material_override = food_material
-			held_fish.position = Vector3(-0.02, 0.04, -0.065)
-			held_fish.rotation_degrees = Vector3(18.0, 28.0, -12.0)
+	_held_fruit.visible = Catalog.FRUITS.has(active_hand_item)
+	if _held_fruit.visible and changed_item:
+		_held_fruit.mesh = FruitModels.model(active_hand_item)
+	held_fish.visible = show_fish
+	if show_fish and changed_item:
+		var food_material: Material = _cooked_fish_material if equipped == "cooked_fish" else null
+		for part: MeshInstance3D in held_fish.get_children():
+			part.material_override = food_material
 
 	if show_paddle:
 		var bow: Vector3 = -raft.global_basis.z if raft else -global_basis.z
@@ -956,7 +854,7 @@ func _animate_first_person_hands(delta: float) -> void:
 			left_hand_rot = Vector3(-8.0 * sweep_wide, -10.0, 18.0 * sweep_wide)
 			left_finger_curl = 4.0
 
-			if show_wood or show_fish:
+			if show_wood or show_fish or _held_fruit.visible:
 				# Se estiver segurando madeira ou peixe durante o nado, mão direita mantém o item firme junto ao corpo
 				right_target_pos = Vector3(0.24, -0.22 + vertical_wave * 0.015 + dip_offset, -0.27)
 				right_target_rot = Vector3(26.0, 44.0, -18.0)
@@ -977,7 +875,7 @@ func _animate_first_person_hands(delta: float) -> void:
 			left_hand_rot = Vector3(4.0, -8.0, 16.0 * scull_c)
 			left_finger_curl = -4.0
 
-			if show_wood or show_fish:
+			if show_wood or show_fish or _held_fruit.visible:
 				right_target_pos = Vector3(0.24, -0.21 + scull_c * 0.01 + dip_offset, -0.27)
 				right_target_rot = Vector3(28.0, 44.0, -18.0)
 				right_hand_rot = Vector3(10.0, 12.0, -18.0)
@@ -1017,7 +915,7 @@ func _animate_first_person_hands(delta: float) -> void:
 			)
 			right_hand_rot = Vector3(windup * 22.0 - follow * 35.0, 10.0, -10.0)
 			right_finger_curl = -44.0
-		elif show_wood or show_fish:
+		elif show_wood or show_fish or _held_fruit.visible:
 			# Mão direita traz a tábua de madeira ou o peixe para uma posição visível e ergonômica à frente/direita;
 			# dedos fecham ao redor do item e mão esquerda acompanha relaxada no canto inferior
 			right_target_pos = Vector3(0.24 + bob_c * 0.01, -0.21 + absf(bob_s) * 0.014 + idle_y + dip_offset, -0.27 - bob_s * 0.012)
@@ -1040,11 +938,11 @@ func _animate_first_person_hands(delta: float) -> void:
 			right_finger_curl = -8.0
 		else:
 			# Mãos vazias dobradas naturalmente nos cantos inferiores, com balanço de caminhada
-			left_target_pos = Vector3(-0.30, -0.30 + absf(bob_s) * 0.015 + idle_y + dip_offset * 0.4, -0.27 + bob_s * 0.022)
+			left_target_pos = Vector3(-0.36, -0.278 + absf(bob_s) * 0.015 + idle_y + dip_offset * 0.4, -0.30 + bob_s * 0.022)
 			left_target_rot = Vector3(18.0 + bob_s * 5.5, -48.0 + bob_c * 3.0, 16.0)
 			left_finger_curl = -14.0
 
-			right_target_pos = Vector3(0.30, -0.30 + absf(bob_c) * 0.015 + idle_y + dip_offset * 0.4, -0.27 - bob_s * 0.022)
+			right_target_pos = Vector3(0.36, -0.278 + absf(bob_c) * 0.015 + idle_y + dip_offset * 0.4, -0.30 - bob_s * 0.022)
 			right_target_rot = Vector3(18.0 - bob_s * 5.5, 48.0 - bob_c * 3.0, -16.0)
 			right_finger_curl = -14.0
 
@@ -1059,6 +957,16 @@ func _animate_first_person_hands(delta: float) -> void:
 		right_target_pos = Vector3(0.147 + pullback, -0.27 + pullback * 0.45, -0.34 + pullback * 0.28)
 		right_target_rot = Vector3(16 + pullback * 80.0, 39, -12)
 		right_hand_rot = Vector3(12, 8, 10)
+		right_finger_curl = -48.0
+	elif _instruments.compass.visible:
+		right_target_pos = Vector3(0.30, -0.178 + idle_y + dip_offset, -0.205)
+		right_target_rot = Vector3(19, 26, -22)
+		right_hand_rot = Vector3(-9, -4, -146)
+		right_finger_curl = -25.0
+	elif _rod.visible or _bottle.visible:
+		right_target_pos = Vector3(0.30, -0.28 + idle_y + dip_offset, -0.32)
+		right_target_rot = Vector3(22, 22, -6)
+		right_hand_rot = Vector3(-13, -12, -5)
 		right_finger_curl = -48.0
 	elif SurvivalCombat.MELEE.has(equipped) or spear_released:
 		var weapon: String = "spear" if spear_released else equipped
@@ -1075,20 +983,50 @@ func _animate_first_person_hands(delta: float) -> void:
 		right_hand_rot = Vector3(-12.0, -6.0, 6.0)
 		right_finger_curl = -49.0
 
-	left_arm.position = left_arm.position.lerp(left_target_pos, 12.0 * delta)
-	left_arm.rotation_degrees = left_arm.rotation_degrees.lerp(left_target_rot, 12.0 * delta)
+	if reading_watch:
+		left_target_pos = Vector3(-0.225, -0.087 + idle_y * 0.36, -0.237)
+		left_target_rot = Vector3(6.0, -74.0, -73.0)
+		left_hand_rot = Vector3.ZERO
+		left_finger_curl = -17.0
 
-	right_arm.position = right_arm.position.lerp(right_target_pos, 12.0 * delta)
-	right_arm.rotation_degrees = right_arm.rotation_degrees.lerp(right_target_rot, 12.0 * delta)
+	# Keep both dials readable over the adjustable camera field of view.
+	if reading_watch or _instruments.compass.visible:
+		var distance_scale := tan(deg_to_rad(75.0) * 0.5) / tan(deg_to_rad(camera.fov) * 0.5)
+		if reading_watch:
+			left_target_pos.z -= 0.225 * (distance_scale - 1.0)
+		if _instruments.compass.visible:
+			right_target_pos.z -= 0.305 * (distance_scale - 1.0)
+
+	# Exponential smoothing stays bounded during long frames.
+	var blend := 1.0 - exp(-14.0 * delta)
+	left_arm.position = left_arm.position.lerp(left_target_pos, blend)
+	left_arm.rotation_degrees = left_arm.rotation_degrees.lerp(left_target_rot, blend)
+
+	right_arm.position = right_arm.position.lerp(right_target_pos, blend)
+	right_arm.rotation_degrees = right_arm.rotation_degrees.lerp(right_target_rot, blend)
 
 	if left_hand:
-		left_hand.rotation_degrees = left_hand.rotation_degrees.lerp(left_hand_rot, 12.0 * delta)
+		left_hand.rotation_degrees = left_hand.rotation_degrees.lerp(left_hand_rot, blend)
 	if right_hand:
-		right_hand.rotation_degrees = right_hand.rotation_degrees.lerp(right_hand_rot, 12.0 * delta)
+		right_hand.rotation_degrees = right_hand.rotation_degrees.lerp(right_hand_rot, blend)
 	if left_fingers:
-		left_fingers.rotation_degrees.x = lerpf(left_fingers.rotation_degrees.x, left_finger_curl, 14.0 * delta)
+		left_fingers.rotation_degrees.x = lerpf(left_fingers.rotation_degrees.x, left_finger_curl, blend)
 	if right_fingers:
-		right_fingers.rotation_degrees.x = lerpf(right_fingers.rotation_degrees.x, right_finger_curl, 14.0 * delta)
+		right_fingers.rotation_degrees.x = lerpf(right_fingers.rotation_degrees.x, right_finger_curl, blend)
+
+	first_person_rig.flex_digits()
+	if _instruments.compass.visible:
+		_instruments.orient_compass(camera.global_basis, -global_basis.z)
+	elif _held_fruit.visible:
+		var size := 0.38 if equipped == "coconut" else 0.46
+		var tilt := Basis(Vector3.RIGHT, -0.32) * Basis(Vector3.BACK, -0.28 + idle_x)
+		_held_fruit.global_basis = camera.global_basis * tilt.scaled(Vector3.ONE * size)
+	elif _rod.visible:
+		var tilt := -1.21 + _fishing.rod_lift() + idle_y
+		_rod.global_basis = camera.global_basis * Basis(Vector3.UP, -0.23) * Basis(Vector3.RIGHT, tilt)
+		_fishing.update_line(_rod)
+	elif _bottle.visible:
+		_bottle.global_basis = camera.global_basis * Basis(Vector3.BACK, 0.19 + idle_x)
 
 
 func _update_placement_preview() -> void:
@@ -1189,6 +1127,9 @@ func _update_interaction_target() -> void:
 	if _at_helm:
 		interaction_label.text = "[A / D] Virar   |   [E] Soltar o timão"
 		return
+	if _fishing.phase != LineFishing.Phase.IDLE:
+		interaction_label.text = _fishing.prompt()
+		return
 	if _get_equipped_item() == "helm" and _aiming_at_helm_mount():
 		interaction_label.text = "[Clique Esquerdo] Instalar o leme e o timão"
 		return
@@ -1206,7 +1147,7 @@ func _update_interaction_target() -> void:
 
 	if interaction_ray and interaction_ray.is_colliding():
 		var col: Object = interaction_ray.get_collider()
-		if col is Node and (col.is_in_group("interactable") or col.is_in_group("island_resource")):
+		if col is Node and not col.is_queued_for_deletion() and (col.is_in_group("interactable") or col.is_in_group("island_resource")):
 			_current_interactable = col as Node
 
 	# Fallback de proximidade para facilitar pegar madeiras nas ondas e peixes em movimento
@@ -1215,7 +1156,7 @@ func _update_interaction_target() -> void:
 		var cam_forward: Vector3 = -camera.global_transform.basis.z
 		var best_score: float = 0.62
 		for item in get_tree().get_nodes_in_group("interactable"):
-			if item is Node3D:
+			if item is Node3D and not item.is_queued_for_deletion():
 				var max_dist: float = 3.8 if item.is_in_group("fish") else 3.4
 				var dist: float = cam_pos.distance_to(item.global_position)
 				if dist <= max_dist:
@@ -1232,6 +1173,10 @@ func _update_interaction_target() -> void:
 		interaction_label.text = ""
 	elif _current_interactable and _current_interactable.has_method("get_interaction_prompt"):
 		interaction_label.text = _current_interactable.get_interaction_prompt()
+	elif Catalog.SEEDS.has(equipped):
+		interaction_label.text = "[Clique Esq.] Plantar em solo livre"
+	elif Catalog.FRUITS.has(equipped):
+		interaction_label.text = "[Clique Esq. / F] Comer " + Catalog.ITEMS[equipped].name.to_lower()
 	elif equipped == "fish" or equipped == "cooked_fish":
 		interaction_label.text = "[Clique Esq. / F] Comer peixe assado" if equipped == "cooked_fish" else "[Clique Esq. / F] Comer peixe"
 	elif equipped.is_empty() and _get_aimed_shark():
@@ -1267,10 +1212,34 @@ func add_fish(amount: int) -> void:
 	_show_feedback("Peixe coletado! Equipe na HotBar e clique para comer.")
 
 
-func _consume_equipped_fish() -> void:
-	var equipped: String = _get_equipped_item()
-	if equipped == "fish" or equipped == "cooked_fish":
-		eat_fish(equipped)
+func _consume_food(item: String) -> void:
+	if item == "fish" or item == "cooked_fish":
+		eat_fish(item)
+	elif Catalog.FRUITS.has(item) and inventory.get(item, 0) > 0:
+		var fruit: Dictionary = Catalog.FRUITS[item]
+		_debit_item(item, 1)
+		hunger = minf(max_hunger, hunger + fruit.hunger)
+		thirst = minf(max_thirst, thirst + fruit.thirst)
+		_equip_dip = 1.0
+		receive_resources({fruit.seed: 1}, "Você comeu %s. +1 %s" % [
+			Catalog.ITEMS[item].name.to_lower(), Catalog.ITEMS[fruit.seed].name.to_lower()])
+		_update_hud()
+
+
+func _plant(item: String) -> void:
+	if not Catalog.SEEDS.has(item) or inventory.get(item, 0) < 1:
+		return
+	interaction_ray.force_raycast_update()
+	var ground := interaction_ray.get_collider() as StaticBody3D
+	if is_swimming or not is_on_floor() or (raft and raft.is_player_on_deck(self)) or not ground or not ground.is_in_group("island_ground"):
+		_show_feedback("Em terra, mire no solo seco da ilha.")
+		return
+	var terrain := ground.get_parent()
+	if not terrain.plant_tree(Catalog.SEEDS[item], interaction_ray.get_collision_point()):
+		_show_feedback("Escolha um terreno plano e livre, longe de outras árvores.")
+		return
+	_remove_item(item, 1)
+	_show_feedback("Plantio concluído. A árvore cresce em 2 minutos.")
 
 
 func eat_fish(item: String = "fish") -> void:
@@ -1306,15 +1275,9 @@ func _drink_seawater() -> void:
 		_show_feedback("Água salgada! Você perdeu vida e ficou com mais sede.")
 
 
-func _try_fish() -> void:
-	var chance: float = 0.40
-	if day_night and day_night.is_night:
-		chance = 0.55  # À noite os peixes ficam mais ativos perto da superfície
-	if randf() < chance:
-		_add_item("fish", 1)
-		_show_feedback("Pescou um Peixe! (+1)")
-	else:
-		_show_feedback("Não pegou nada desta vez...")
+func _on_fish_caught() -> void:
+	_add_item("fish", 1)
+	_show_feedback("Você pescou um peixe!")
 	_equip_dip = 1.0
 
 
@@ -1390,6 +1353,7 @@ func _get_equipped_item() -> String:
 
 
 func _open_inventory_menu() -> void:
+	_fishing.cancel()
 	_swinging_tool = ""
 	chest_menu.visible = false
 	inventory_menu.visible = true
@@ -1398,6 +1362,8 @@ func _open_inventory_menu() -> void:
 
 
 func _refresh_items() -> void:
+	if _get_equipped_item() != "fishing_rod":
+		_fishing.cancel()
 	inventory_menu.refresh(inventory, hotbar, selected_hotbar_slot, _installed_upgrades())
 	if chest_menu.visible:
 		_refresh_chest_ui()
@@ -1409,8 +1375,8 @@ func _installed_upgrades() -> Array[String]:
 
 
 func _consume_inventory_item(item_id: String) -> void:
-	if inventory_menu.visible and (item_id == "fish" or item_id == "cooked_fish"):
-		eat_fish(item_id)
+	if inventory_menu.visible:
+		_consume_food(item_id)
 
 
 func _craft_item(item_id: String) -> void:
@@ -1506,6 +1472,14 @@ func _on_fov_changed(val: float) -> void:
 	fov_label.text = "Campo de Visão (FOV): %d°" % int(round(val))
 
 
+func _on_graphics_changed(preset: int) -> void:
+	const SCALES: Array[float] = [1.0, 0.75, 0.60]
+	get_viewport().scaling_3d_scale = SCALES[preset]
+	if day_night:
+		day_night.shadows_enabled = preset != 2
+		day_night.advance(0.0)
+
+
 func _quit_game() -> void:
 	get_tree().quit()
 
@@ -1525,9 +1499,7 @@ func take_damage(amount: float, reason: String, knockback: Vector3 = Vector3.ZER
 		return
 	health = maxf(0.0, health - amount)
 	last_death_reason = reason
-	_damage_flash_alpha = 0.68
-	if _damage_overlay:
-		_damage_overlay.color = Color(0.82, 0.04, 0.04, _damage_flash_alpha)
+	hud.flash(0.68)
 	if knockback != Vector3.ZERO:
 		velocity += knockback
 	_show_feedback("Perigo: %s (-%d%% Vida)" % [reason, int(round(amount))])
@@ -1540,6 +1512,7 @@ func _trigger_death(reason: String) -> void:
 	if is_dead:
 		return
 	is_dead = true
+	_fishing.cancel()
 	is_boarding = false
 	_leave_helm()
 	health = 0.0
@@ -1555,10 +1528,7 @@ func _trigger_death(reason: String) -> void:
 		interaction_label.text = ""
 	if feedback_label:
 		feedback_label.text = ""
-	if _death_reason_label:
-		_death_reason_label.text = "Causa da morte: %s" % last_death_reason
-	if _death_screen:
-		_death_screen.visible = true
+	hud.show_death(last_death_reason)
 	_update_hud()
 
 
@@ -1567,11 +1537,7 @@ func _respawn_player() -> void:
 		return
 	is_dead = false
 	_poison_timer = 0.0
-	_damage_flash_alpha = 0.0
-	if _damage_overlay:
-		_damage_overlay.color = Color(0.82, 0.04, 0.04, 0.0)
-	if _death_screen:
-		_death_screen.visible = false
+	hud.reset()
 
 	# Perde TODO o inventário e limpa todos os slots da HotBar ao morrer
 	for key in inventory.keys():
@@ -1623,7 +1589,7 @@ func _process_survival(delta: float) -> void:
 		if oxygen <= 0.0:
 			last_death_reason = "Sufocamento (Falta de Oxigênio embaixo d'água)"
 			health = maxf(0.0, health - 7.5 * delta)
-			_damage_flash_alpha = maxf(_damage_flash_alpha, 0.28)
+			hud.flash(0.28)
 	else:
 		oxygen = minf(max_oxygen, oxygen + delta * 15.0)
 
@@ -1637,7 +1603,7 @@ func _process_survival(delta: float) -> void:
 					if _poison_timer <= 0.0:
 						_show_feedback("Envenenado por Ouriço-do-Mar!")
 					_poison_timer = 6.0
-					_damage_flash_alpha = maxf(_damage_flash_alpha, 0.45)
+					hud.flash(0.45)
 					break
 
 	if _poison_timer > 0.0:
@@ -1673,7 +1639,11 @@ func _update_hud() -> void:
 		return
 
 	status_bars.visible = not _is_any_menu_open()
-	mode_label.visible = not inventory_menu.visible and not chest_menu.visible
+	mode_label.visible = status_bars.visible
+	interaction_label.visible = status_bars.visible
+	feedback_label.visible = status_bars.visible
+	if not status_bars.visible:
+		return
 	var state_text: String = "MERGULHANDO" if is_head_underwater else ("NADANDO" if is_swimming else "NA JANGADA")
 	if is_boarding:
 		state_text = "SUBINDO"
@@ -1687,31 +1657,43 @@ func _update_hud() -> void:
 	var item_hint: String = ""
 	if equipped == "paddle":
 		if raft and not raft.get_rowing_edge(self).is_zero_approx():
-			item_hint = "  |  Segure [Clique Esq.] Remar / [Dir.] Ré"
+			item_hint = "  ·  Segure [Clique Esq.] Remar / [Dir.] Ré"
 		else:
-			item_hint = "  |  Vá até um dos lados para remar"
+			item_hint = "  ·  Vá até um dos lados para remar"
 	elif equipped == "deck_tile":
-		item_hint = "  |  Mire na água junto a uma borda livre"
+		item_hint = "  ·  Mire na água junto a uma borda livre"
 	elif PLACEABLE_SIZES.has(equipped):
-		item_hint = "  |  [Clique Esq.] Posicionar no convés"
+		item_hint = "  ·  [Clique Esq.] Posicionar no convés"
 	elif equipped == "dagger":
-		item_hint = "  |  [Clique Esq.] Golpear"
+		item_hint = "  ·  [Clique Esq.] Golpear"
 	elif equipped == "spear":
-		item_hint = "  |  [Clique Esq.] Estocar / [Dir.] Arremessar"
+		item_hint = "  ·  [Clique Esq.] Estocar / [Dir.] Arremessar"
 	elif equipped == "axe" and not is_swimming:
-		item_hint = "  |  [Clique Esq.] Usar machado"
+		item_hint = "  ·  [Clique Esq.] Usar machado"
 	elif equipped == "pickaxe" and not is_swimming:
-		item_hint = "  |  [Clique Esq.] Usar picareta"
+		item_hint = "  ·  [Clique Esq.] Usar picareta"
 	elif equipped == "helm":
-		item_hint = "  |  Mire na popa para instalar o timão"
+		item_hint = "  ·  Mire na popa para instalar o timão"
+	elif Catalog.SEEDS.has(equipped):
+		item_hint = "  ·  [Clique Esq.] Plantar"
+	elif Catalog.FRUITS.has(equipped):
+		item_hint = "  ·  [F] Comer fruta"
 	elif equipped == "fish" or equipped == "cooked_fish":
-		item_hint = "  |  [Clique Esq. / F] Comer peixe"
+		item_hint = "  ·  [Clique Esq. / F] Comer peixe"
 	elif equipped == "water_bottle":
-		item_hint = "  |  [G] Beber água"
+		item_hint = "  ·  [G] Beber água"
 	elif equipped == "fishing_rod" and not is_head_underwater:
-		item_hint = "  |  [G] Pescar"
+		item_hint = "  ·  [G] Lançar a linha" if _fishing.phase == LineFishing.Phase.IDLE else ""
 
-	mode_label.text = "Estado: %s  |  [E] Interagir  |  [Tab/I] Inventário & Craft  |  [1-6] HotBar%s" % [state_text, item_hint]
+	if _at_helm:
+		item_hint = "  ·  [A/D] Virar   [E] Soltar   [T] Ver horas"
+	elif is_boarding or _igniting_fire:
+		item_hint = ""
+	elif item_hint.is_empty():
+		item_hint = "  ·  [E] Interagir   [Tab] Inventário   [T] Ver horas"
+	var caption := state_text + item_hint
+	if mode_label.text != caption:
+		mode_label.text = caption
 
 	status_bars.update_stats(health, max_health, oxygen, max_oxygen, hunger, max_hunger, thirst, max_thirst)
 
@@ -1727,6 +1709,7 @@ func _ensure_input_actions() -> void:
 		"crouch": [KEY_CTRL, KEY_C],
 		"interact": [KEY_E],
 		"eat_item": [KEY_F],
+		"check_watch": [KEY_T],
 		"drink_water": [KEY_G],
 		"toggle_inventory": [KEY_TAB, KEY_I, KEY_B],
 		"hotbar_1": [KEY_1, KEY_KP_1],

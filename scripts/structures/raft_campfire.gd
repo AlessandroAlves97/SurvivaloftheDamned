@@ -1,5 +1,6 @@
 extends StaticBody3D
 
+const FishModels := preload("res://scripts/creatures/fish_models.gd")
 const Meshes := preload("res://scripts/items/survival_meshes.gd")
 const COOK_SECONDS := 5.0
 const BURN_SECONDS := 240.0
@@ -27,19 +28,15 @@ func _ready() -> void:
 		var direction: Vector3 = Vector3.FORWARD.rotated(Vector3.UP, i * TAU / 6.0)
 		Meshes.shaft(self, direction * 0.39 + Vector3.UP * 0.12, direction * 0.08 + Vector3.UP * 0.28, 0.070, Meshes.wood)
 		Meshes.shaft(self, direction * 0.16 + Vector3.UP * 0.24, direction * 0.08 + Vector3.UP * 0.28, 0.069, dark)
-	var fish_mesh := SphereMesh.new()
-	fish_mesh.radial_segments = 8
-	fish_mesh.rings = 3
 	_fish_visual = Node3D.new()
 	_fish_visual.position = Vector3(0.01, 0.54, 0.04)
 	add_child(_fish_visual)
 	var skin := Meshes.material(Color("aa7448"))
-	var body := Meshes.part(_fish_visual, fish_mesh, skin, Vector3.ZERO)
-	body.scale = Vector3(0.38, 0.09, 0.16)
-	var tail := PrismMesh.new()
-	tail.size = Vector3(0.13, 0.12, 0.021)
-	var fin := Meshes.part(_fish_visual, tail, skin, Vector3(-0.226, -0.003, 0.0))
-	fin.rotation_degrees = Vector3(90.0, 90.0, 0.0)
+	var fish := FishModels.catch_model()
+	fish.basis = Basis(Vector3.UP, Vector3.FORWARD, Vector3.LEFT).scaled(Vector3(0.68, 0.49, 0.54))
+	_fish_visual.add_child(fish)
+	for part: MeshInstance3D in fish.get_children():
+		part.material_override = skin
 	Meshes.shaft(_fish_visual, Vector3(-0.41, -0.029, 0), Vector3(0.43, -0.029, 0), 0.014, Meshes.wood)
 	for i in range(3):
 		var mark := Meshes.box(_fish_visual, Vector3(0.012, 0.011, 0.092), charred, Vector3(i * 0.063 - 0.058, 0.041, 0))

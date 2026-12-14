@@ -1,22 +1,11 @@
 extends StaticBody3D
 
-enum Species { REEF, FAN, SILVER, LANTERN }
+const Models := preload("res://scripts/creatures/fish_models.gd")
+const Species := Models.Species
 
 # Each range is measured downwards from the water surface.
 const DEPTH_RANGES: Array[Vector2] = [Vector2(1.8, 24), Vector2(3, 31), Vector2(16, 65), Vector2(42, 145)]
 const NAMES: Array[String] = ["Peixe-Recife", "Peixe-Leque", "Peixe-Prateado", "Peixe-Lanterna"]
-const BODY_COLORS: Array[Color] = [
-	Color(0.07, 0.55, 0.83), Color(0.96, 0.34, 0.13), Color(0.67, 0.79, 0.86), Color(0.08, 0.17, 0.28),
-]
-const ACCENT_COLORS: Array[Color] = [
-	Color(1.0, 0.82, 0.26), Color(1.0, 0.82, 0.50), Color(0.32, 0.46, 0.56), Color(0.13, 0.90, 0.81),
-]
-const BODY_SHAPES: Array[Vector3] = [
-	Vector3(0.52, 0.78, 1.55), Vector3(0.45, 1.52, 1.18), Vector3(0.55, 0.53, 2.25), Vector3(0.85, 0.86, 1.88),
-]
-
-static var _body_materials: Dictionary[int, StandardMaterial3D] = {}
-static var _accent_materials: Dictionary[int, StandardMaterial3D] = {}
 
 @export var swim_speed: float = 2.4
 @export var dart_speed: float = 4.6
@@ -34,16 +23,14 @@ var species: Species = Species.REEF
 var _habitat: Vector2
 var _seafloor: Node
 var _health: float = 24.0
+var _lure_light: OmniLight3D
 
+@onready var _player := get_tree().get_first_node_in_group("player") as Node3D
 @onready var visuals: Node3D = $Visuals
 @onready var tail_pivot: Node3D = $Visuals/TailPivot
 @onready var left_fin: Node3D = $Visuals/LeftPectoralFin
 @onready var right_fin: Node3D = $Visuals/RightPectoralFin
 @onready var body_mesh: MeshInstance3D = $Visuals/BodyMesh
-@onready var stripe_mesh: MeshInstance3D = $Visuals/StripeMesh
-@onready var dorsal_mesh: MeshInstance3D = $Visuals/DorsalFin
-@onready var tail_upper: MeshInstance3D = $Visuals/TailPivot/TailUpper
-@onready var tail_lower: MeshInstance3D = $Visuals/TailPivot/TailLower
 
 
 func _ready() -> void:
@@ -78,61 +65,28 @@ static func species_for_depth(depth: float, shallow_variant: bool) -> Species:
 func _apply_species_style() -> void:
 	species_name = NAMES[species]
 	_habitat = DEPTH_RANGES[species]
-	if not _body_materials.has(species):
-		var body := StandardMaterial3D.new()
-		body.albedo_color = BODY_COLORS[species]
-		body.roughness = 0.42
-		body.metallic = 0.32 if species == Species.SILVER else 0.08
-		_body_materials[species] = body
-		var accent := StandardMaterial3D.new()
-		accent.albedo_color = ACCENT_COLORS[species]
-		accent.roughness = 0.52
-		if species == Species.LANTERN:
-			accent.emission_enabled = true
-			accent.emission = ACCENT_COLORS[species]
-			accent.emission_energy_multiplier = 0.82
-		_accent_materials[species] = accent
-	body_mesh.material_override = _body_materials[species]
-	body_mesh.scale = BODY_SHAPES[species]
-	var accent: StandardMaterial3D = _accent_materials[species]
-	stripe_mesh.material_override = accent
-	stripe_mesh.scale = body_mesh.scale * Vector3(1.02, 1.02, 0.27)
-	dorsal_mesh.material_override = accent
-	$Visuals/VentralFin.material_override = accent
-	$Visuals/LeftPectoralFin/Mesh.material_override = accent
-	$Visuals/RightPectoralFin/Mesh.material_override = accent
-	tail_upper.material_override = accent
-	tail_lower.material_override = accent
-	var tail_span: float = 1.0
-	var dorsal_height: float = 1.0
-	var fin_length: float = 1.0
-	match species:
-		Species.FAN:
-			tail_span = 1.45
-			dorsal_height = 1.90
-			fin_length = 0.70
-		Species.SILVER:
-			tail_span = 0.88
-			dorsal_height = 0.65
-			fin_length = 1.50
-		Species.LANTERN:
-			tail_span = 0.67
-			dorsal_height = 0.52
-			fin_length = 0.90
-	dorsal_mesh.position.y = body_mesh.scale.y * 0.16
-	dorsal_mesh.scale = Vector3(1.0, dorsal_height, fin_length)
-	$Visuals/VentralFin.position.y = -body_mesh.scale.y * 0.14
-	tail_pivot.position.z = body_mesh.scale.z * 0.15
-	tail_upper.position.y = 0.055 * tail_span
-	tail_lower.position.y = -0.055 * tail_span
-	tail_upper.scale = Vector3(1.0, tail_span, fin_length)
-	tail_lower.scale = tail_upper.scale
-	for side: int in [-1, 1]:
-		var eye: MeshInstance3D = $Visuals/LeftEye if side < 0 else $Visuals/RightEye
-		eye.position = Vector3(side * body_mesh.scale.x * 0.141, body_mesh.scale.y * 0.046, -body_mesh.scale.z * 0.10)
-		eye.scale = Vector3.ONE * (1.37 if species == Species.LANTERN else 1.0)
+	var parts := Models.parts(species)
+	var size: Vector3 = Models.FORM[species]
+	body_mesh.mesh = parts[0]
+	$Visuals/TailPivot.mesh = parts[1]
+	tail_pivot.position.z = size.z * 0.88
+	$Visuals/LeftPectoralFin.mesh = parts[2]
+	$Visuals/RightPectoralFin.mesh = parts[2]
+	left_fin.position = Vector3(-size.x * 0.91, -size.y * 0.16, -size.z * 0.29)
+	right_fin.position = left_fin.position * Vector3(-1, 1, 1)
 	$Visuals/Lure.visible = species == Species.LANTERN
-	$Visuals/Lure/Light.material_override = accent
+	$Visuals/Lure.mesh = parts[3] if species == Species.LANTERN else null
+	if species == Species.LANTERN and not _lure_light:
+		_lure_light = OmniLight3D.new()
+		_lure_light.light_color = Color("58eaff")
+		_lure_light.omni_range = 0.93
+		_lure_light.omni_attenuation = 1.6
+		_lure_light.distance_fade_enabled = true
+		_lure_light.distance_fade_begin = 5.0
+		_lure_light.distance_fade_length = 3.0
+		$Visuals/Lure.add_child(_lure_light)
+		_lure_light.position = parts[3].get_aabb().get_center()
+		_lure_light.light_energy = 0.43
 
 
 func _floor_at(point: Vector3) -> float:
@@ -146,12 +100,11 @@ func _process(delta: float) -> void:
 		_pick_new_direction()
 
 	var target_spd: float = swim_speed
-	var player := get_tree().get_first_node_in_group("player") as Node3D
-	if player:
-		var dist_to_player: float = global_position.distance_to(player.global_position)
+	if is_instance_valid(_player):
+		var dist_to_player: float = global_position.distance_to(_player.global_position)
 		if dist_to_player < 2.2:
 			# Reage sutilmente à aproximação rápida, mas permite ser alcançado pelo jogador
-			var away: Vector3 = (global_position - player.global_position).normalized()
+			var away: Vector3 = (global_position - _player.global_position).normalized()
 			_target_dir = (_target_dir.lerp(away, 0.35)).normalized()
 			target_spd = dart_speed
 
@@ -167,9 +120,9 @@ func _process(delta: float) -> void:
 	# Se afastar demais do ponto de origem (recife/caverna), volta suavemente
 	var to_home: Vector3 = home_position - global_position
 	if to_home.length() > roam_radius:
-		_target_dir = _target_dir.lerp(to_home.normalized(), delta * 1.8).normalized()
+		_target_dir = _target_dir.lerp(to_home.normalized(), 1.0 - exp(-1.8 * delta)).normalized()
 
-	_current_speed = lerpf(_current_speed, target_spd, delta * 3.5)
+	_current_speed = lerpf(_current_speed, target_spd, 1.0 - exp(-3.5 * delta))
 
 	var current_forward: Vector3 = -global_transform.basis.z
 	var new_forward: Vector3 = current_forward.lerp(_target_dir, clampf(turn_speed * delta, 0.0, 1.0)).normalized()
@@ -195,8 +148,10 @@ func _process(delta: float) -> void:
 	var s: float = sin(_swim_cycle)
 	var c: float = cos(_swim_cycle)
 
+	if _lure_light and species == Species.LANTERN:
+		_lure_light.light_energy = 0.43 + 0.09 * sin(_swim_cycle)
 	if tail_pivot:
-		tail_pivot.rotation.y = s * 0.42
+		tail_pivot.rotation.y = sin(_swim_cycle - 0.58) * 0.48
 	if visuals:
 		visuals.rotation.y = -s * 0.09
 		visuals.rotation.z = c * 0.05

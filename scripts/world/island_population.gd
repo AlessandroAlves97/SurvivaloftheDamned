@@ -1,11 +1,25 @@
 extends RefCounted
 
+const FruitPickup := preload("res://scripts/world/fruit_pickup.gd")
+const Catalog := preload("res://scripts/items/item_catalog.gd")
 const IslandRelief := preload("res://scripts/world/island_relief.gd")
 const IslandResource := preload("res://scripts/world/island_resource.gd")
+const IslandCache := preload("res://scripts/world/island_cache.gd")
 const PropMeshes := preload("res://scripts/world/island_prop_meshes.gd")
 
 enum Prop { TREE, FIBER, STONE, BOULDER, GRASS, MINEABLE_ROCK }
 
+const GROW_SECONDS := 120.0
+const RENEW_SECONDS := {
+	Prop.TREE: 900.0, Prop.FIBER: 300.0, Prop.STONE: 300.0,
+	Prop.BOULDER: 600.0, Prop.MINEABLE_ROCK: 600.0,
+}
+
+var _island := 0
+var _tree_number := 0
+var _drops: Node3D
+var _clock := 0.0
+var _pending: Dictionary[int, Dictionary] = {}
 var _meshes := PropMeshes.new()
 var _rock_shape: ConvexPolygonShape3D
 var _layout: Dictionary[Vector2i, Array] = {}
@@ -15,7 +29,10 @@ var _extent: float
 var _next_id: int = 0
 
 
-func initialize(extent: float, height_at: Callable) -> void:
+func initialize(extent: float, height_at: Callable, camps: Node3D) -> void:
+	_drops = Node3D.new()
+	_drops.name = "FallenFruit"
+	camps.get_parent().add_child(_drops)
 	_extent = extent
 	_height_at = height_at
 	_rock_shape = _meshes.boulder.create_convex_shape()
@@ -41,6 +58,8 @@ func initialize(extent: float, height_at: Callable) -> void:
 		_add_prop(Prop.GRASS, islet + Vector2.from_angle(i * 2.4) * (0.70 + i * 0.11), 0.68, i * 0.35)
 
 	for index in range(1, IslandRelief.ISLANDS.size()):
+		_island = index
+		_tree_number = 0
 		var island: Vector4 = IslandRelief.ISLANDS[index]
 		var area: float = PI * island.z * island.w
 		var occupied := PackedVector2Array()
@@ -53,6 +72,7 @@ func initialize(extent: float, height_at: Callable) -> void:
 			_scatter(island, Prop.MINEABLE_ROCK, clampi(roundi(area / 650.0), 1, 14), 3.3, occupied, rock_rng)
 		if island.z >= 26.0:
 			_grow_forest(island, mini(roundi(area / 56.0), 156), occupied, forest_rng, canopy)
+		IslandCache.place(camps, index, island, occupied, height_at)
 
 
 func _grow_forest(island: Vector4, quota: int, occupied: PackedVector2Array, rng: RandomNumberGenerator, canopy: FastNoiseLite) -> void:
@@ -144,16 +164,32 @@ func _add_prop(kind: Prop, point: Vector2, size: float, yaw: float, palm: bool =
 	if not _layout.has(key):
 		_layout[key] = []
 	var local := Vector3(point.x - key.x * _extent, y, point.y - key.y * _extent)
-	_layout[key].append({"id": _next_id, "kind": kind, "position": local, "size": size, "yaw": yaw, "palm": palm, "amount": amount})
+	var entry := {"id": _next_id, "kind": kind, "position": local, "size": size, "yaw": yaw, "palm": palm, "amount": amount}
+	if kind != Prop.GRASS:
+		entry.key = key
+		entry.island = _island
+	if kind == Prop.TREE:
+		# Keep the original terrain RNG sequence independent of fruit varieties.
+		var fruit := ""
+		if _island < 2:
+			fruit = "coconut" if _tree_number == 0 else ""
+		else:
+			match _tree_number % 8:
+				0: fruit = "banana"
+				1: fruit = "apple"
+				2: fruit = "coconut"
+		_tree_number += 1
+		entry.fruit = fruit
+		if not fruit.is_empty():
+			entry.palm = fruit == "coconut"
+	_layout[key].append(entry)
 	_next_id += 1
 
 
 func populate(chunk: Node3D, key: Vector2i) -> void:
 	if not _layout.has(key):
 		return
-	var props := Node3D.new()
-	props.name = "IslandPopulation"
-	chunk.add_child(props)
+	var props := _get_props(key, chunk)
 	var grass: Array[Transform3D] = []
 	for entry: Dictionary in _layout[key]:
 		var kind: Prop = entry["kind"]
@@ -171,6 +207,9 @@ func populate(chunk: Node3D, key: Vector2i) -> void:
 func _add_resource(parent: Node3D, entry: Dictionary) -> void:
 	var kind: Prop = entry["kind"]
 	var id: int = entry["id"]
+	if entry.has("matures_at"):
+		_add_sapling(parent, entry)
+		return
 	var resource_kind: IslandResource.Kind
 	match kind:
 		Prop.TREE: resource_kind = IslandResource.Kind.TREE
@@ -200,13 +239,15 @@ func _add_resource(parent: Node3D, entry: Dictionary) -> void:
 	prop.remaining = remaining
 	prop.collision_layer = 3 if solid else 2
 	prop.collision_mask = 0
-	prop.remaining_changed.connect(_remember.bind(id))
+	prop.remaining_changed.connect(_remember.bind(entry))
 	var collider := CollisionShape3D.new()
 	if kind == Prop.TREE:
 		var palm: bool = entry["palm"]
 		prop.amount = roundi(lerpf(4.0, 16.0, size_factor))
-		prop.standing = _visual(_meshes.palm if palm else _meshes.coastal_tree)
+		prop.standing = _visual(_tree_mesh(entry))
 		prop.standing.name = "StandingTree"
+		prop.grow_fruit(entry.fruit)
+		prop.fruit_dropped.connect(_drop_fruit)
 		prop.standing.visible = remaining > 0
 		prop.add_child(prop.standing)
 		prop.stump = _visual(_meshes.stump)
@@ -229,7 +270,10 @@ func _add_resource(parent: Node3D, entry: Dictionary) -> void:
 		prop.amount = 2 if kind == Prop.FIBER else 1
 		if int(entry["amount"]) > 0:
 			prop.amount = int(entry["amount"])
-		prop.add_child(_visual(_meshes.fiber if kind == Prop.FIBER else _meshes.loose_stones))
+		var detail := _visual(_meshes.fiber if kind == Prop.FIBER else _meshes.loose_stones)
+		detail.visibility_range_end = 50.0
+		detail.visibility_range_end_margin = 6.0
+		prop.add_child(detail)
 		var pickup := SphereShape3D.new()
 		pickup.radius = 0.42 if kind == Prop.FIBER else 0.33
 		collider.position.y = 0.36 if kind == Prop.FIBER else 0.18
@@ -239,8 +283,198 @@ func _add_resource(parent: Node3D, entry: Dictionary) -> void:
 	parent.add_child(prop)
 
 
-func _remember(remaining: int, id: int) -> void:
-	_remaining_by_id[id] = remaining
+func _tree_mesh(entry: Dictionary) -> Mesh:
+	if entry.fruit == "banana":
+		return _meshes.banana
+	return _meshes.palm if entry.palm else _meshes.coastal_tree
+
+
+func _drop_fruit(item: String, start: Vector3, base: Vector3, index: int) -> void:
+	var landing := base
+	for attempt in range(12):
+		var dir := Vector3.RIGHT.rotated(Vector3.UP, index * TAU / 3.0 + attempt * 0.49)
+		var point := base + dir * (1.08 if attempt < 6 else 0.73)
+		point.y = _height_at.call(point.x, point.z)
+		if point.y >= 0.18 and absf(base.y - point.y) < 0.72 and _vacant(point, 0.20, 0.94):
+			landing = point
+			break
+	landing.y += 0.12 if item == "apple" else 0.16
+	FruitPickup.new().drop(_drops, item, start, landing)
+
+
+func _remember(remaining: int, entry: Dictionary) -> void:
+	_remaining_by_id[entry.id] = remaining
+	if remaining == 0:
+		entry.due = _clock + (3.0 if entry.get("planted", false) else RENEW_SECONDS[entry.kind])
+		_pending[entry.id] = entry
+
+
+# Only depleted resources and saplings have deadlines. The layout survives streaming.
+func advance(delta: float, chunks: Dictionary) -> void:
+	var prior := floori(_clock)
+	_clock += delta
+	if _pending.is_empty() or prior == floori(_clock):
+		return
+	var budget := 8
+	for id: int in _pending.keys():
+		if budget <= 0:
+			break
+		var entry: Dictionary = _pending[id]
+		if _clock < entry.due or not chunks.has(entry.key):
+			continue
+		var props: Node3D = chunks[entry.key].get_node("IslandPopulation")
+		if entry.has("matures_at"):
+			var sapling := props.get_node("Sapling_%d" % id) as Node3D
+			if _clock < entry.matures_at:
+				sapling.scale = _young_scale(entry)
+				entry.due = minf(entry.matures_at, _clock + 3.0)
+				continue
+			budget -= 1
+			if not _clear(sapling.global_position, 1.12, chunks, id):
+				entry.due = _clock + 5.0
+				continue
+			sapling.queue_free()
+			entry.erase("matures_at")
+		else:
+			var stump := props.get_node_or_null("Tree_%d" % id)
+			# A planted tree is replaced by planting its seeds. Do not multiply
+			# permanent wild populations every time a player harvests an orchard.
+			if entry.get("planted", false):
+				if stump:
+					stump.queue_free()
+				_layout[entry.key].erase(entry)
+				_remaining_by_id.erase(id)
+				_pending.erase(id)
+				continue
+			budget -= 1
+			if not _relocate(entry, chunks):
+				entry.due = _clock + 8.0
+				continue
+			if stump:
+				props.remove_child(stump)
+				stump.queue_free()
+			props = _get_props(entry.key, chunks[entry.key])
+		_remaining_by_id.erase(id)
+		_pending.erase(id)
+		entry.erase("due")
+		_add_resource(props, entry)
+
+
+func _relocate(entry: Dictionary, chunks: Dictionary) -> bool:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([entry.id, floori(entry.due)])
+	var chunk: Node3D = chunks[entry.key]
+	var old := chunk.to_global(entry.position)
+	var island: Vector4 = IslandRelief.ISLANDS[entry.island]
+	var radius := 0.42
+	if entry.kind == Prop.TREE:
+		radius = 1.3 if entry.island > 0 else 0.58
+	elif entry.kind in [Prop.MINEABLE_ROCK, Prop.BOULDER]:
+		radius = maxf(0.52, 0.72 * entry.size)
+	for attempt in range(24):
+		var distance := rng.randf_range(0.95, minf(13.0, island.w * 0.88))
+		var point := old + Vector3.RIGHT.rotated(Vector3.UP, rng.randf() * TAU) * distance
+
+		# Try the rest of this island if construction occupies the original area.
+		if attempt >= 16:
+			var offset := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * 0.86
+			point = Vector3(island.x + offset.x * island.z, 0, island.y + offset.y * island.w)
+		var key := Vector2i(floori(point.x / _extent), floori(point.z / _extent))
+		if not chunks.has(key) or point.distance_squared_to(Vector3(old.x, point.y, old.z)) < 0.81:
+			continue
+		var unit := (Vector2(point.x, point.z) - Vector2(island.x, island.y)) / Vector2(island.z, island.w)
+		if unit.length_squared() > 0.90 or (unit.x > 0.63 and absf(unit.y) < 0.14):
+			continue
+		if island.z > 45.0 and unit.length_squared() < 0.23 * 0.23:
+			continue
+		point.y = _height_at.call(point.x, point.z)
+		if not _clear(point, radius, chunks):
+			continue
+		if key != entry.key:
+			_layout[entry.key].erase(entry)
+			entry.key = key
+			_layout.get_or_add(key, []).append(entry)
+		entry.position = chunks[key].to_local(point)
+		entry.yaw = rng.randf() * TAU
+		return true
+	return false
+
+
+func _clear(point: Vector3, radius: float, chunks: Dictionary, ignore_id := -1) -> bool:
+	if point.y < 0.28:
+		return false
+	for axis: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
+		var p := Vector2(point.x, point.z) + axis * minf(0.68, radius)
+		var h: float = _height_at.call(p.x, p.y)
+		if h < 0.08 or absf(h - point.y) > 0.49:
+			return false
+	# Check the actual footprint, including bases, the player and nearby rocks.
+	# Only the terrain itself may overlap. Keep a buffer for young trees too.
+	for id: int in _pending:
+		var other: Dictionary = _pending[id]
+		if id != ignore_id and other.has("matures_at") and chunks.has(other.key):
+			var position: Vector3 = chunks[other.key].to_global(other.position)
+			var gap := point.distance_to(position)
+			if gap < radius + 0.85:
+				return false
+	return _vacant(point, radius, 5.0)
+
+
+func _vacant(point: Vector3, radius: float, height: float) -> bool:
+	var excluded: Array[RID] = []
+	for chunk: StaticBody3D in _drops.get_tree().get_nodes_in_group("island_ground"):
+		excluded.append(chunk.get_rid())
+	var query := PhysicsShapeQueryParameters3D.new()
+	var footprint := CylinderShape3D.new()
+	footprint.radius = radius
+	footprint.height = height
+	query.shape = footprint
+	query.transform.origin = point + Vector3.UP * (height * 0.5 - 0.42)
+	query.exclude = excluded
+	return _drops.get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
+
+
+func plant(fruit: String, point: Vector3, key: Vector2i, chunks: Dictionary) -> bool:
+	if not Catalog.FRUITS.has(fruit):
+		return false
+	point.y = _height_at.call(point.x, point.z)
+	if not _clear(point, 1.55, chunks):
+		return false
+	var chunk: Node3D = chunks[key]
+	var props := _get_props(key, chunk)
+	var entry := {"id": _next_id, "kind": Prop.TREE, "key": key, "position": chunk.to_local(point),
+		"size": 1.0, "yaw": _next_id * 2.4, "palm": fruit == "coconut", "fruit": fruit,
+		"planted": true, "matures_at": _clock + GROW_SECONDS, "due": _clock + 3.0}
+	_next_id += 1
+	_layout[key].append(entry)
+	_pending[entry.id] = entry
+	_add_sapling(props, entry)
+	return true
+
+
+func _get_props(key: Vector2i, chunk: Node3D) -> Node3D:
+	var props := chunk.get_node_or_null("IslandPopulation") as Node3D
+	if not props:
+		props = Node3D.new()
+		props.name = "IslandPopulation"
+		chunk.add_child(props)
+		if not _layout.has(key):
+			_layout[key] = []
+	return props
+
+
+func _young_scale(entry: Dictionary) -> Vector3:
+	var t := 1.0 - (float(entry.matures_at) - _clock) / GROW_SECONDS
+	return Vector3.ONE * lerpf(0.16, 0.85, smoothstep(0.0, 1.0, t))
+
+
+func _add_sapling(props: Node3D, entry: Dictionary) -> void:
+	var sapling := _visual(_tree_mesh(entry))
+	sapling.name = "Sapling_%d" % entry.id
+	sapling.position = entry.position
+	sapling.rotation.y = entry.yaw
+	sapling.scale = _young_scale(entry)
+	props.add_child(sapling)
 
 
 func _visual(mesh: Mesh) -> MeshInstance3D:
@@ -259,6 +493,7 @@ func _add_grass(parent: Node3D, transforms: Array[Transform3D]) -> void:
 	var ground_cover := MultiMeshInstance3D.new()
 	ground_cover.name = "GroundGrass"
 	ground_cover.multimesh = multimesh
+	ground_cover.visibility_range_end = 80.0
 	ground_cover.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ground_cover.extra_cull_margin = 0.20
 	parent.add_child(ground_cover)

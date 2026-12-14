@@ -1,13 +1,14 @@
-[gd_scene load_steps=5 format=3 uid="uid://c6n3w8p2r4k9x"]
+[gd_scene load_steps=6 format=3 uid="uid://c6n3w8p2r4k9x"]
 
 [ext_resource type="Script" path="res://scripts/items/floating_wood.gd" id="1_wood_script"]
 
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_wood"]
-albedo_color = Color(0.44, 0.29, 0.16, 1)
-roughness = 0.88
+[ext_resource type="Shader" path="res://shaders/timber.gdshader" id="2_timber"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_wood"]
+shader = ExtResource("2_timber")
 
 [sub_resource type="BoxMesh" id="BoxMesh_wood"]
-material = SubResource("StandardMaterial3D_wood")
+material = SubResource("ShaderMaterial_wood")
 size = Vector3(0.45, 0.12, 1.85)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_pickup"]

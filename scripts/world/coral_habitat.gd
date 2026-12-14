@@ -86,6 +86,8 @@ func populate(chunk: Node3D, chunk_key: Vector2i, extent: float, height_at: Call
 		var reef := MultiMeshInstance3D.new()
 		reef.name = "Coral%d" % form
 		reef.multimesh = instances
+		reef.visibility_range_end = 98.0
+		reef.visibility_range_end_margin = 8.0
 		reef.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		chunk.add_child(reef)
 

@@ -1,5 +1,7 @@
 shader_type sky;
 
+uniform sampler2D cloud_noise : repeat_enable, filter_linear_mipmap;
+uniform float wind_time;
 uniform float night_factor : hint_range(0.0, 1.0) = 0.0;
 uniform vec3 sun_direction = vec3(0.0, 1.0, -0.3);
 uniform vec3 moon_direction = vec3(0.0, -0.5, -0.92);
@@ -33,7 +35,12 @@ void sky() {
 	float altitude = clamp(EYEDIR.y, 0.0, 1.0);
 	vec3 horizon = mix(vec3(0.62, 0.78, 0.88), vec3(0.075, 0.115, 0.20), night_factor);
 	vec3 zenith = mix(vec3(0.18, 0.45, 0.78), vec3(0.012, 0.022, 0.06), night_factor);
-	vec3 color = mix(horizon, zenith, pow(altitude, 0.38));
+	float dusk = 4.0 * night_factor * (1.0 - night_factor);
+	float east_west = smoothstep(-0.65, 1.0, dot(EYEDIR, sun_direction));
+	horizon = mix(horizon, vec3(1.0, 0.55, 0.31), dusk * (0.58 + 0.40 * east_west));
+	zenith = mix(zenith, vec3(0.095, 0.24, 0.48), dusk);
+	vec3 color = mix(horizon, zenith, pow(altitude, 0.51));
+	color += vec3(0.22, 0.06, 0.03) * dusk * exp(-5.4 * altitude);
 	vec3 nadir = mix(vec3(0.02, 0.12, 0.22), vec3(0.007, 0.018, 0.038), night_factor);
 	color = mix(color, nadir, smoothstep(0.0, 0.55, -EYEDIR.y));
 
@@ -64,5 +71,18 @@ void sky() {
 		}
 	}
 
+	// Project a thin, wind-driven layer onto the sky. Leave the cubemap inexpensive.
+	if (!AT_CUBEMAP_PASS && EYEDIR.y > 0.0) {
+		vec2 uv = EYEDIR.xz * 0.22 / (EYEDIR.y + 0.08);
+		vec2 wind = vec2(0.0015, -0.0005) * wind_time;
+		float field = texture(cloud_noise, uv + wind).r * 0.72;
+		field += texture(cloud_noise, 3.4 * uv + wind * 1.9).r * 0.28;
+		float opacity = smoothstep(0.515, 0.68, field) * smoothstep(0.0, 0.105, altitude);
+		vec3 lit = mix(vec3(0.98, 0.98, 0.94), vec3(0.085, 0.13, 0.22), night_factor);
+		lit = mix(lit, vec3(1.0, 0.62, 0.43), dusk * (0.56 + 0.44 * east_west));
+		vec3 shade = mix(vec3(0.54, 0.68, 0.81), vec3(0.05, 0.072, 0.14), night_factor);
+		vec3 cloud = mix(lit, shade, smoothstep(0.58, 0.79, field));
+		color = mix(color, cloud, opacity * (0.86 - night_factor * 0.34));
+	}
 	COLOR = color;
 }

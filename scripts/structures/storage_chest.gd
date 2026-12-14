@@ -21,6 +21,8 @@ func get_interaction_prompt() -> String:
 
 
 func get_display_name() -> String:
+	if is_in_group("island_cache"):
+		return "Baú de náufrago"
 	return "Baú inicial" if is_starter else "Baú de armazenamento"
 
 

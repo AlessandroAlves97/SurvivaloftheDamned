@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <circle cx="256" cy="256" r="256" fill="#55392a"/>
+  <circle cx="256" cy="256" r="247" fill="#18333a" stroke="#e3b572" stroke-width="12"/>
+  <path transform="rotate(0 256 256)" stroke="#f4d79a" stroke-width="8" d="M256 24v24"/>
+  <path transform="rotate(6 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(12 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(18 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(24 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(30 256 256)" stroke="#f4d79a" stroke-width="8" d="M256 24v24"/>
+  <path transform="rotate(36 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(42 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(48 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(54 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(60 256 256)" stroke="#f4d79a" stroke-width="8" d="M256 24v24"/>
+  <path transform="rotate(66 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(72 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(78 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(84 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(90 256 256)" stroke="#f4d79a" stroke-width="8" d="M256 24v24"/>
+  <path transform="rotate(96 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(102 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(108 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(114 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(120 256 256)" stroke="#f4d79a" stroke-width="8" d="M256 24v24"/>
+  <path transform="rotate(126 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(132 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(138 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(144 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(150 256 256)" stroke="#f4d79a" stroke-width="8" d="M256 24v24"/>
+  <path transform="rotate(156 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(162 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(168 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(174 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(180 256 256)" stroke="#f4d79a" stroke-width="8" d="M256 24v24"/>
+  <path transform="rotate(186 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(192 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(198 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(204 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(210 256 256)" stroke="#f4d79a" stroke-width="8" d="M256 24v24"/>
+  <path transform="rotate(216 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(222 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(228 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(234 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(240 256 256)" stroke="#f4d79a" stroke-width="8" d="M256 24v24"/>
+  <path transform="rotate(246 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(252 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(258 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(264 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(270 256 256)" stroke="#f4d79a" stroke-width="8" d="M256 24v24"/>
+  <path transform="rotate(276 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(282 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(288 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(294 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(300 256 256)" stroke="#f4d79a" stroke-width="8" d="M256 24v24"/>
+  <path transform="rotate(306 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(312 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(318 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(324 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(330 256 256)" stroke="#f4d79a" stroke-width="8" d="M256 24v24"/>
+  <path transform="rotate(336 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(342 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(348 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <path transform="rotate(354 256 256)" stroke="#f4d79a" stroke-width="3" d="M256 24v10"/>
+  <circle cx="256" cy="256" r="197" fill="#113036" stroke="#58888b" stroke-width="3"/>
+  <circle cx="256" cy="256" r="118" fill="#102831" stroke="#36656a" stroke-width="2"/>
+  <g fill="none" stroke="#ecf7cf" stroke-linejoin="round" stroke-width="12">
+    <path d="M214 99l18-15v56M255 97q0-16 19-16t19 16q0 8-13 16l-24 21v2h39"/>
+    <path d="M377 228h37l-25 23q28-1 28 16t-19 17q-20 0-21-11"/>
+    <path d="M273 387c-3-17-37-20-37 15v5a19 17 0 1 0 38 0c0-20-30-21-38-4"/>
+    <path d="M97 282q34 2 34-33a19 18 0 1 0-38 0q0 26 37 10"/>
+  </g>
+  <path d="M256 151l8 18-8 18-8-18z" fill="#eba34f"/>
+  <rect x="180" y="298" width="152" height="61" fill="#051519" stroke="#8a7251" stroke-width="4" rx="9"/>
+</svg>

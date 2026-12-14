@@ -71,7 +71,7 @@ func refresh(inventory: Dictionary, hotbar: Array[String], active_index: int, in
 		var equipped_index: int = hotbar.find(item_id)
 		slot.set_item(item_id, str(count), str(equipped_index + 1) if equipped_index >= 0 else "")
 		slot.set_highlighted(item_id == _selected_item)
-		if item_id == "fish" or item_id == "cooked_fish":
+		if Catalog.FRUITS.has(item_id) or item_id == "fish" or item_id == "cooked_fish":
 			slot.tooltip_text += "\nClique direito para comer."
 		bag_index += 1
 
@@ -99,7 +99,7 @@ func refresh(inventory: Dictionary, hotbar: Array[String], active_index: int, in
 
 func _build_bag() -> void:
 	for index in range(maxi(MIN_BAG_SLOTS, Catalog.ITEMS.size())):
-		var slot := _new_slot(_inventory_grid, Vector2(80, 76))
+		var slot := _new_slot(_inventory_grid, Vector2(72, 68))
 		slot.name = "BagSlot%d" % (index + 1)
 		slot.draggable = true
 		slot.drop_target = true

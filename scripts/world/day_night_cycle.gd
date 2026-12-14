@@ -9,7 +9,10 @@ extends Node
 var time_of_day: float = 6.0
 var night_factor: float = 0.0
 var is_night: bool = false
+var shadows_enabled := true
 var _sky_material: ShaderMaterial
+var _sky_hour := -1.0
+var _wind := 0.0
 
 
 func _ready() -> void:
@@ -29,14 +32,21 @@ func advance(delta: float) -> void:
 	var sun_direction := Vector3(cos(angle), sun_height, -0.3).normalized()
 	if sun:
 		sun.look_at(sun.global_position - sun_direction, Vector3.UP)
-		sun.light_energy = 1.25 * smoothstep(0.0, 0.45, sun_height)
+		sun.light_energy = 1.18 * smoothstep(-0.12, 0.41, sun_height)
+		sun.shadow_enabled = shadows_enabled and sun_height > 0.02
+		sun.light_color = Color("ffac71").lerp(Color("fff2da"), smoothstep(0.0, 0.48, sun_height))
 
 	var moon_direction := Vector3(-cos(angle), -sun_height * 0.50, -0.92).normalized()
 	if moon:
 		moon.look_at(moon.global_position - moon_direction, Vector3.UP)
+		moon.shadow_enabled = shadows_enabled and sun_height < -0.02
 		moon.light_energy = 0.44 * smoothstep(0.0, 0.5, -sun_height)
 
-	if _sky_material:
+	# Updating the reflection cubemap every frame is expensive on Compatibility.
+	_wind = wrapf(_wind + delta, 0.0, 10000.0)
+	if _sky_material and absf(_sky_hour - time_of_day) >= 0.005:
+		_sky_hour = time_of_day
+		_sky_material.set_shader_parameter("wind_time", _wind)
 		_sky_material.set_shader_parameter("night_factor", night_factor)
 		_sky_material.set_shader_parameter("sun_direction", sun_direction)
 		_sky_material.set_shader_parameter("moon_direction", moon_direction)

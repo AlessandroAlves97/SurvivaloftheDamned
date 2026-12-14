@@ -1,7 +1,9 @@
 extends Node3D
 
+const HandMeshes := preload("res://scripts/player/hand_meshes.gd")
 const GRIP_OFFSET := Vector3(0.0, -0.025, -0.071)
 
+var _anatomy: Array[HandMeshes] = []
 var _posed: bool = false
 var _arms: Array[Node3D] = []
 var _hands: Array[Node3D] = []
@@ -18,11 +20,21 @@ func _ready() -> void:
 		_hands.append(hand)
 		_fingers.append(hand.get_node(prefix + "Fingers") as Node3D)
 		var sections: Array[MeshInstance3D] = []
-		for suffix: String in ["UpperArm", "Sleeve", "ForearmUpper", "ForearmLower", "WristBand"]:
+		for suffix: String in ["UpperArm", "Sleeve"]:
 			var section := arm.get_node(prefix + suffix) as MeshInstance3D
 			sections.append(section)
 			_rest_sections[section] = section.transform
+		var anatomy := HandMeshes.new()
+		var forearm := anatomy.build(arm, hand, _fingers.back(), 1.0 if prefix == "Left" else -1.0)
+		_anatomy.append(anatomy)
+		sections.append(forearm)
+		_rest_sections[forearm] = forearm.transform
 		_arm_sections.append(sections)
+
+
+func flex_digits() -> void:
+	for index in range(2):
+		_anatomy[index].flex(_fingers[index].rotation_degrees.x)
 
 
 func grip_paddle(index: int, grip: Vector3, shaft_axis: Vector3, eye: Vector3, frame: Basis) -> void:
@@ -69,14 +81,13 @@ func _place_wrist(index: int, wrist: Vector3, hand_basis: Basis, eye: Vector3, f
 	_arms[index].global_transform = Transform3D(arm_basis, wrist - arm_basis * _hands[index].position)
 	_hands[index].global_basis = hand_basis
 	_fingers[index].rotation_degrees.x = curl
+	_anatomy[index].flex(curl)
 
 	var sections: Array = _arm_sections[index]
 	var elbow_join: Vector3 = elbow.lerp(wrist, 0.10)
 	_fit_section(sections[0], shoulder, elbow_join, frame, 0.25)
 	_fit_section(sections[1], elbow.lerp(shoulder, 0.12), elbow.lerp(wrist, 0.29), frame, 0.09)
-	_fit_section(sections[2], elbow_join, elbow.lerp(wrist, 0.73), frame, 0.22)
-	_fit_section(sections[3], elbow.lerp(wrist, 0.48), wrist + forearm.normalized() * 0.023, frame, 0.21)
-	_fit_section(sections[4], elbow.lerp(wrist, 0.88), wrist, frame, 0.026)
+	sections[2].scale.z = forearm.length() / 0.265
 
 
 func _fit_section(mesh: MeshInstance3D, start: Vector3, finish: Vector3, frame: Basis, mesh_height: float) -> void:

@@ -17,11 +17,12 @@ const SHARK_SCENE := preload("res://scenes/creatures/great_white_shark.tscn")
 const Fish := preload("res://scripts/creatures/fish.gd")
 const GreatWhiteShark := preload("res://scripts/creatures/great_white_shark.gd")
 const DayNightCycle := preload("res://scripts/world/day_night_cycle.gd")
+const OceanSurface := preload("res://scripts/world/ocean_surface.gd")
 const SeaFloor := preload("res://scripts/world/seafloor_generator.gd")
 
 @onready var world_env: WorldEnvironment = $WorldEnvironment
 @onready var player: CharacterBody3D = $Player
-@onready var ocean_mesh: MeshInstance3D = $OceanSurface
+@onready var ocean_mesh: OceanSurface = $OceanSurface
 @onready var floating_debris_container: Node3D = $FloatingDebris
 @onready var sea_floor: SeaFloor = $SeaFloor
 @onready var day_night: DayNightCycle = $DayNightCycle
@@ -33,6 +34,7 @@ var _fish_container: Node3D = null
 
 
 func _ready() -> void:
+	ocean_mesh.global_position.y = water_level
 	_apply_atmosphere(water_level, day_night.night_factor)
 	shark_hunt_timer.timeout.connect(_start_periodic_shark_hunt)
 	_fish_container = Node3D.new()
@@ -47,10 +49,7 @@ func _process(delta: float) -> void:
 	if not player:
 		return
 
-	# Mantém a malha da superfície do oceano centralizada no jogador (oceano infinito)
-	if ocean_mesh:
-		ocean_mesh.global_position.x = snappedf(player.global_position.x, 31.4159)
-		ocean_mesh.global_position.z = snappedf(player.global_position.z, 31.4159)
+	ocean_mesh.follow(player.global_position, delta)
 	sea_floor.update_exploration(player.global_position, 1.0 - day_night.night_factor)
 
 	var cam: Camera3D = get_viewport().get_camera_3d()
@@ -164,13 +163,13 @@ func _process_wood_spawner(delta: float) -> void:
 	_spawn_timer = 0.0
 
 	# Remove madeiras que já derivaram para muito longe (> 65m) para permitir renovação
-	var woods := get_tree().get_nodes_in_group("floating_wood")
-	for w in woods:
-		if w is Node3D and w.global_position.distance_to(player.global_position) > 65.0:
-			w.queue_free()
-
-	woods = get_tree().get_nodes_in_group("floating_wood")
-	if woods.size() >= max_floating_wood:
+	var retained := 0
+	for wood: Node3D in get_tree().get_nodes_in_group("floating_wood"):
+		if wood.global_position.distance_squared_to(player.global_position) > 65.0 * 65.0:
+			wood.queue_free()
+		else:
+			retained += 1
+	if retained >= max_floating_wood:
 		return
 
 	# Spawna um novo pedaço de madeira a uma distância moderada (14m a 30m)
@@ -216,8 +215,9 @@ func _apply_atmosphere(camera_height: float, night_factor: float) -> void:
 		# Superfície: transição suave entre céu diurno e noturno
 		var fog_col: Color = Color(0.62, 0.78, 0.88).lerp(Color(0.05, 0.06, 0.12), night_factor)
 		var amb_col: Color = Color(0.75, 0.85, 0.95).lerp(Color(0.40, 0.45, 0.56), night_factor)
-		env.fog_light_color = fog_col
+		var warmth := 4.0 * night_factor * (1.0 - night_factor)
+		env.fog_light_color = fog_col.lerp(Color("f6b28c"), warmth * 0.62)
 		env.fog_density = lerpf(0.0008, night_fog_density, night_factor)
 		env.fog_sky_affect = lerpf(0.25, 0.45, night_factor)
-		env.ambient_light_color = amb_col
-		env.ambient_light_energy = lerpf(0.5, 0.30, night_factor)
+		env.ambient_light_color = amb_col.lerp(Color("ffdfb8"), warmth * 0.5)
+		env.ambient_light_energy = lerpf(0.61, 0.35, night_factor) + warmth * 0.23

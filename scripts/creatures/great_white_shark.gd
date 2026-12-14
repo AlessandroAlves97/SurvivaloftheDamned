@@ -1,5 +1,7 @@
 extends Node3D
 
+const SKIN := preload("res://shaders/shark_skin.gdshader")
+
 enum SharkState {
 	PATROL_DEEP,
 	HUNT_PLAYER,
@@ -30,14 +32,18 @@ var _jaw_open_amount: float = 0.0
 
 @onready var visuals: Node3D = $Visuals
 @onready var health: float = max_health
-@onready var lower_jaw: Node3D = $Visuals/HeadGroup/LowerJawPivot
-@onready var tail_body_pivot: Node3D = $Visuals/TailBodyPivot
-@onready var caudal_fin_pivot: Node3D = $Visuals/TailBodyPivot/CaudalFinPivot
-@onready var left_pectoral: Node3D = $Visuals/LeftPectoralPivot
-@onready var right_pectoral: Node3D = $Visuals/RightPectoralPivot
+var _skin := ShaderMaterial.new()
+var _jaw_blend := 0.0
 
 
 func _ready() -> void:
+	# Keep the shared texture and mesh. Only the swimming phase is per animal.
+	var body := visuals.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+	var material := body.get_active_material(0) as StandardMaterial3D
+	_skin.shader = SKIN
+	_skin.set_shader_parameter("skin", material.albedo_texture)
+	body.material_override = _skin
+	body.extra_cull_margin = 0.7
 	add_to_group("shark")
 	_orbit_angle = randf() * TAU
 	_orbit_dir = 1.0 if randf() > 0.5 else -1.0
@@ -210,21 +216,11 @@ func _animate_shark_body(delta: float) -> void:
 		visuals.rotation.y = -s * 0.085
 		visuals.rotation.z = c * 0.035
 
-	if tail_body_pivot:
-		tail_body_pivot.rotation.y = s * 0.24
-	if caudal_fin_pivot:
-		caudal_fin_pivot.rotation.y = s_lag * 0.34
+	_skin.set_shader_parameter("sweep", Vector2(s * 0.11, s_lag * 0.29))
 
-	if left_pectoral:
-		left_pectoral.rotation.z = 0.15 + c * 0.07
-	if right_pectoral:
-		right_pectoral.rotation.z = -0.15 - c * 0.07
-
+	_jaw_blend = lerpf(_jaw_blend, _jaw_open_amount, 1.0 - exp(-10.0 * delta))
 	if _bite_anim_timer > 0.0:
 		_bite_anim_timer = maxf(0.0, _bite_anim_timer - delta)
-		var bite_snap: float = sin((_bite_anim_timer / 0.45) * PI)
-		if lower_jaw:
-			lower_jaw.rotation_degrees.x = -38.0 * bite_snap
-	else:
-		if lower_jaw:
-			lower_jaw.rotation_degrees.x = lerpf(lower_jaw.rotation_degrees.x, -28.0 * _jaw_open_amount, 10.0 * delta)
+		_jaw_blend = sin((_bite_anim_timer / 0.45) * PI)
+	_skin.set_shader_parameter("jaw", _jaw_blend)
+	_skin.set_shader_parameter("fin_lift", c * 0.07)

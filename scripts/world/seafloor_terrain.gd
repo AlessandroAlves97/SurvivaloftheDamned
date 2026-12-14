@@ -25,7 +25,7 @@ var _pending: Array[Vector2i] = []
 var _center := Vector2i(0x3fffffff, 0x3fffffff)
 
 
-func initialize(caves: Array[Dictionary]) -> void:
+func initialize(caves: Array[Dictionary], camps: Node3D) -> void:
 	_caves = caves
 	_noise.seed = 420891
 	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
@@ -33,12 +33,21 @@ func initialize(caves: Array[Dictionary]) -> void:
 	_noise.fractal_octaves = 3
 	_material.shader = SEAFLOOR_SHADER
 	_material.set_shader_parameter("caldera_center", CALDERA_SITE)
-	_island_population.initialize(CHUNK_SIZE, height_at)
+	_island_population.initialize(CHUNK_SIZE, height_at, camps)
 	# Collision is ready under the raft before the player starts moving.
 	for z in range(-1, 2):
 		for x in range(-1, 2):
 			_build_chunk(Vector2i(x, z))
 	update_focus(Vector3.ZERO)
+
+
+func _physics_process(delta: float) -> void:
+	_island_population.advance(delta, _chunks)
+
+
+func plant_tree(fruit: String, point: Vector3) -> bool:
+	var key := _chunk_at(Vector2(point.x, point.z))
+	return _chunks.has(key) and _island_population.plant(fruit, point, key, _chunks)
 
 
 func set_daylight(daylight: float) -> void:
@@ -211,6 +220,7 @@ func _build_chunk(key: Vector2i) -> void:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
 	var chunk := StaticBody3D.new()
+	chunk.add_to_group("island_ground")
 	chunk.name = "Seabed_%d_%d" % [key.x, key.y]
 	chunk.position = Vector3(origin.x, 0.0, origin.y)
 	var visual := MeshInstance3D.new()

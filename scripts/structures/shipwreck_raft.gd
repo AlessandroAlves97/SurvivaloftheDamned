@@ -2,7 +2,7 @@ extends StaticBody3D
 
 const RaftMast := preload("res://scripts/structures/raft_mast.gd")
 const RaftHelm := preload("res://scripts/structures/raft_helm.gd")
-const SurvivalMeshes := preload("res://scripts/items/survival_meshes.gd")
+const Details := preload("res://scripts/structures/raft_details.gd")
 
 @export var water_drag: float = 1.8
 @export var angular_drag: float = 2.6
@@ -32,6 +32,8 @@ var _deck_cells: Dictionary[Vector2i, bool] = {
 
 func _ready() -> void:
 	add_to_group("raft")
+	Details.add_deck($Visuals, Vector3.UP * DECK_HEIGHT, TILE_SIZE * 2.0, 0)
+	Details.rig_mast(mast)
 
 
 func _physics_process(delta: float) -> void:
@@ -178,9 +180,10 @@ func get_boarding_route(world_foot: Vector3, facing: Vector3, water_height: floa
 				if not ledge.is_finite():
 					continue
 				var distance: float = Vector2(foot.x - ledge.x, foot.z - ledge.z).length_squared()
-				if distance < nearest:
+				var landing := ledge - outward * 0.66 + Vector3.UP * 0.14
+				if distance < nearest and _has_footing(landing):
 					nearest = distance
-					route = PackedVector3Array([ledge, ledge + outward * 0.55 + Vector3.UP * 0.14, ledge - outward * 0.66 + Vector3.UP * 0.14])
+					route = PackedVector3Array([ledge, ledge + outward * 0.55 + Vector3.UP * 0.14, landing])
 	return route
 
 
@@ -198,7 +201,27 @@ func _boarding_ledge(cell: Vector2i, foot: Vector3, facing: Vector3, outward: Ve
 
 
 func get_spawn_position() -> Vector3:
-	return to_global(Vector3(0.0, 0.35, 1.18))
+	var preferred := Vector3(0.0, DECK_HEIGHT + 0.15, 1.18)
+	if _has_footing(preferred):
+		return to_global(preferred)
+	for cell: Vector2i in _deck_cells:
+		var center := tile_center(cell) + Vector3.UP * 0.15
+		for x in range(-1, 2):
+			for z in range(-1, 2):
+				var spot := center + Vector3(x, 0.0, z) * 0.65
+				if _has_footing(spot):
+					return to_global(spot)
+	# Even a fully furnished raft has headroom above a bed or chest.
+	return to_global(preferred + Vector3.UP * 0.70)
+
+
+func _has_footing(point: Vector3) -> bool:
+	var feet := _footprint(point, Vector2(0.80, 0.80))
+	if feet.intersects(_footprint(mast.position, Vector2(0.64, 0.64))):
+		return false
+	if helm.installed and feet.intersects(_footprint(helm.position, Vector2(0.48, 0.30))):
+		return false
+	return not _overlaps_furniture(feet)
 
 
 func is_valid_structure_placement(local_pos: Vector3, footprint: Vector2 = Vector2(0.96, 0.68)) -> bool:
@@ -211,14 +234,18 @@ func is_valid_structure_placement(local_pos: Vector3, footprint: Vector2 = Vecto
 				return false
 	if area.intersects(_footprint(mast.position, Vector2(0.72, 0.72))) or area.intersects(_footprint(helm.position, Vector2(0.93, 0.98))):
 		return false
+	return not _overlaps_furniture(area)
+
+
+func _overlaps_furniture(area: Rect2) -> bool:
 	var starter := get_node_or_null("StarterChest") as Node3D
 	if starter and area.intersects(_footprint(starter.position, Vector2(0.96, 0.68))):
-		return false
+		return true
 	for structure: Node3D in placed_structures.get_children():
 		var dimensions: Vector2 = structure.get_meta("footprint", Vector2(0.96, 0.68))
 		if area.intersects(_footprint(structure.position, dimensions)):
-			return false
-	return true
+			return true
+	return false
 
 
 func _footprint(center: Vector3, dimensions: Vector2) -> Rect2:
@@ -258,15 +285,5 @@ func add_deck_tile(cell: Vector2i) -> bool:
 	collider.shape = shape
 	collider.position = center - Vector3.UP * 0.15
 	add_child(collider)
-	var plank_mesh := BoxMesh.new()
-	plank_mesh.size = Vector3(TILE_SIZE / 4.0 - 0.022, 0.15, TILE_SIZE - 0.014)
-	plank_mesh.material = $Visuals/Plank3.get_active_material(0)
-	for plank in range(4):
-		var visual := MeshInstance3D.new()
-		visual.mesh = plank_mesh
-		visual.position = center + Vector3((plank - 1.5) * TILE_SIZE / 4.0, -0.066, 0.0)
-		$Visuals.add_child(visual)
-	var beam_material: Material = $Visuals/SupportBeamFront.get_active_material(0)
-	for z: float in [-0.76, 0.76]:
-		SurvivalMeshes.box($Visuals, Vector3(TILE_SIZE - 0.02, 0.17, 0.25), beam_material, center + Vector3(0, -0.19, z))
+	Details.add_deck($Visuals, center, TILE_SIZE, 1 + posmod(cell.x + cell.y * 2, 3))
 	return true

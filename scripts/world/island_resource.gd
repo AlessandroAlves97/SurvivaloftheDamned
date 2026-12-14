@@ -1,9 +1,11 @@
 extends StaticBody3D
 
+const FruitModels := preload("res://scripts/items/fruit_models.gd")
 const HarvestDebris := preload("res://scripts/effects/harvest_debris.gd")
 
 enum Kind { TREE, FIBER, STONE, MINEABLE_ROCK }
 
+signal fruit_dropped(item: String, start: Vector3, base: Vector3, index: int)
 signal remaining_changed(remaining: int)
 
 var kind: Kind
@@ -14,7 +16,33 @@ var standing: MeshInstance3D
 var stump: MeshInstance3D
 var hit_shape: CollisionShape3D
 var rock_hull: ConvexPolygonShape3D
+var _fruit := ""
+var _crop: Array[MeshInstance3D] = []
 var _shrink_tween: Tween
+
+
+func grow_fruit(item: String) -> void:
+	if item.is_empty() or remaining <= 0:
+		return
+	_fruit = item
+	for point: Vector3 in FruitModels.CLUSTERS[item]:
+		var fruit := MeshInstance3D.new()
+		fruit.mesh = FruitModels.model(item)
+		fruit.position = point
+		fruit.visibility_range_end = 38.0
+		fruit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		standing.add_child(fruit)
+		_crop.append(fruit)
+	# One fruit fell with the first hit, even if the island has since unloaded.
+	_crop[0].visible = remaining == total_hits
+
+
+func _drop_fruit() -> void:
+	for i in range(_crop.size()):
+		var fruit := _crop[i]
+		if fruit.visible and (i == 0 or remaining == 0):
+			fruit.hide()
+			fruit_dropped.emit(_fruit, fruit.global_position, global_position, i)
 
 
 func _ready() -> void:
@@ -75,6 +103,7 @@ func take_tool_hit(tool: String, player: Node3D, impact_point: Vector3) -> void:
 			impact_point = global_position + Vector3.UP * scale.y * 0.20
 		HarvestDebris.scatter(self, standing.mesh, impact_point, 7 if final_blow else 3, chip_size, seed_value)
 	else:
+		_drop_fruit()
 		HarvestDebris.scatter(self, HarvestDebris.wood_chip, impact_point, 4, 0.13, seed_value)
 	if remaining > 0:
 		if kind == Kind.MINEABLE_ROCK:

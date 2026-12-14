@@ -1,8 +1,10 @@
 extends StaticBody3D
 
+const ReefMeshes := preload("res://scripts/world/reef_meshes.gd")
 const SeafloorTerrain := preload("res://scripts/world/seafloor_terrain.gd")
 const StorageChest := preload("res://scripts/structures/storage_chest.gd")
 const SALVAGE_CHEST := preload("res://scenes/structures/storage_chest.tscn")
+const LIMESTONE := preload("res://shaders/limestone.gdshader")
 const KELP_SHADER := preload("res://shaders/kelp.gdshader")
 
 ## Definição das 4 cavernas submarinas exploráveis ao redor da área inicial
@@ -55,17 +57,23 @@ const CAVE_DEFINITIONS: Array[Dictionary] = [
 
 var _terrain := SeafloorTerrain.new()
 var _rock_mat: StandardMaterial3D
+var _limestone := ShaderMaterial.new()
 var _dark_cave_mat: StandardMaterial3D
 var _kelp_mat: ShaderMaterial
 var _kelp_mesh: ArrayMesh
 var _seagrass_mat: ShaderMaterial
+var _urchin_mesh := ReefMeshes.urchin()
+var _star_mesh := ReefMeshes.starfish()
 
 
 func _ready() -> void:
 	add_to_group("seafloor")
 	_terrain.name = "TerrainChunks"
 	add_child(_terrain)
-	_terrain.initialize(CAVE_DEFINITIONS)
+	var camps := Node3D.new()
+	camps.name = "CastawayCamps"
+	add_child(camps)
+	_terrain.initialize(CAVE_DEFINITIONS, camps)
 	_init_shared_materials()
 	_build_all_caves_and_arches()
 	_populate_shallow_life()
@@ -73,6 +81,7 @@ func _ready() -> void:
 
 
 func _init_shared_materials() -> void:
+	_limestone.shader = LIMESTONE
 	_rock_mat = StandardMaterial3D.new()
 	_rock_mat.albedo_color = Color(0.22, 0.26, 0.29)
 	_rock_mat.roughness = 0.90
@@ -225,27 +234,31 @@ func _build_natural_arch(parent: Node3D, base_pos: Vector3, yaw_deg: float, span
 	arch_root.rotation_degrees.y = yaw_deg
 	parent.add_child(arch_root)
 
-	# Pilares laterais e topo do arco
-	_add_rock_block(arch_root, Vector3(-span * 0.42, arch_height * 0.5, 0.0), Vector3(2.8, arch_height + 1.5, 3.2), Vector3(0, 0, -10), _rock_mat, true)
-	_add_rock_block(arch_root, Vector3(span * 0.42, arch_height * 0.5, 0.0), Vector3(2.8, arch_height + 1.5, 3.2), Vector3(0, 0, 10), _rock_mat, true)
-	_add_rock_block(arch_root, Vector3(0.0, arch_height + 0.6, 0.0), Vector3(span + 1.8, 2.2, 3.0), Vector3(4, 0, 0), _rock_mat, true)
+	# Overlapping strata follow an ellipse with a clear central swim lane.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(base_pos)
+	for i in range(9):
+		var arc := i * PI / 8.0
+		var center := Vector3(cos(arc) * span * 0.48, sin(arc) * arch_height, rng.randf_range(-0.35, 0.35))
+		var width := lerpf(3.6, 2.05, sin(arc)) * rng.randf_range(0.85, 1.12)
+		var height := lerpf(4.9, 3.6, sin(arc))
+		var angles := Vector3(rng.randf_range(-11, 11), rng.randf_range(-14, 14), rad_to_deg(arc))
+		_add_rock_block(arch_root, center, Vector3(width, height, width * 1.14), angles, _limestone, true)
+		if i % 2 == 0:
+			var ledge := center + Vector3(cos(arc), sin(arc), 0.65) * width * 0.46
+			_add_rock_block(arch_root, ledge, Vector3(width * 0.76, 1.65, width), angles, _limestone, true)
 
 
 func _add_rock_block(parent: Node3D, pos: Vector3, size: Vector3, rot_deg: Vector3, mat: Material, with_collision: bool) -> void:
 	var mesh_inst := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = size
-	box.material = mat
-	mesh_inst.mesh = box
+	mesh_inst.mesh = ReefMeshes.limestone(size, hash(pos), mat)
 	mesh_inst.position = pos
 	mesh_inst.rotation_degrees = rot_deg
 	parent.add_child(mesh_inst)
 
 	if with_collision:
 		var col := CollisionShape3D.new()
-		var shape := BoxShape3D.new()
-		shape.size = size
-		col.shape = shape
+		col.shape = mesh_inst.mesh.create_convex_shape()
 		col.transform = parent.transform * mesh_inst.transform
 		add_child(col)
 
@@ -301,6 +314,7 @@ func _populate_shallow_life() -> void:
 			var kelp_h: float = rng.randf_range(3.2, 6.8)
 			_spawn_kelp_plant(flora_container, Vector3(x, y, z), kelp_h, rng)
 
+	var blades: Array[Transform3D] = []
 	# 2. Bancos de Grama Marinha (Seagrass) nas dunas e encostas arenosas
 	for i in range(95):
 		var angle: float = rng.randf() * TAU
@@ -309,19 +323,23 @@ func _populate_shallow_life() -> void:
 		var z: float = sin(angle) * radius
 		var y: float = get_seafloor_height(x, z)
 		if y > -26.5 and y < -1.5:
-			_spawn_seagrass_patch(flora_container, Vector3(x, y, z), rng)
+			_sample_patch(blades, Vector3(x, y, z), rng)
+	_plant_seagrass(flora_container, blades)
 
 	# 3. Pequenos animais bentônicos no fundo (Estrelas-do-mar e Ouriços-do-mar)
 	var star_mat_orange := StandardMaterial3D.new()
 	star_mat_orange.albedo_color = Color(0.96, 0.38, 0.16)
 	star_mat_orange.roughness = 0.65
+	star_mat_orange.vertex_color_use_as_albedo = true
 
 	var star_mat_red := StandardMaterial3D.new()
 	star_mat_red.albedo_color = Color(0.86, 0.18, 0.26)
 	star_mat_red.roughness = 0.65
+	star_mat_red.vertex_color_use_as_albedo = true
 
 	var urchin_mat := StandardMaterial3D.new()
-	urchin_mat.albedo_color = Color(0.16, 0.12, 0.24)
+	urchin_mat.albedo_color = Color(0.34, 0.25, 0.54)
+	urchin_mat.vertex_color_use_as_albedo = true
 	urchin_mat.roughness = 0.75
 
 	for i in range(45):
@@ -334,7 +352,7 @@ func _populate_shallow_life() -> void:
 			continue
 		if i % 2 == 0:
 			var sm: StandardMaterial3D = star_mat_orange if (i % 4 == 0) else star_mat_red
-			_spawn_starfish(flora_container, Vector3(x, y + 0.05, z), sm, rng)
+			_spawn_starfish(flora_container, Vector3(x, y + 0.018, z), sm, rng)
 		else:
 			_spawn_sea_urchin(flora_container, Vector3(x, y + 0.12, z), urchin_mat, rng)
 
@@ -389,54 +407,52 @@ func _add_kelp_ribbon(surface: SurfaceTool, spine: PackedVector3Array, widths: P
 		surface.add_vertex(right_b)
 
 
-func _spawn_seagrass_patch(parent: Node3D, base_pos: Vector3, rng: RandomNumberGenerator) -> void:
-	var patch := Node3D.new()
-	patch.position = base_pos
-	parent.add_child(patch)
-
-	var blade_mesh := BoxMesh.new()
-	blade_mesh.size = Vector3(0.11, 1.05, 0.02)
-	blade_mesh.subdivide_height = 3
-	blade_mesh.material = _seagrass_mat
-
+func _sample_patch(blades: Array[Transform3D], base_pos: Vector3, rng: RandomNumberGenerator) -> void:
 	for i in range(5):
-		var blade := MeshInstance3D.new()
-		blade.mesh = blade_mesh
-		var h_scale: float = rng.randf_range(0.65, 1.35)
-		blade.scale = Vector3(1.0, h_scale, 1.0)
-		blade.position = Vector3(rng.randf_range(-0.35, 0.35), 0.45 * h_scale, rng.randf_range(-0.35, 0.35))
-		blade.rotation_degrees = Vector3(rng.randf_range(-14.0, 14.0), rng.randf() * 360.0, rng.randf_range(-14.0, 14.0))
-		patch.add_child(blade)
+		var height := rng.randf_range(0.65, 1.35)
+		var center := base_pos + Vector3(rng.randf_range(-0.35, 0.35), 0.45 * height, rng.randf_range(-0.35, 0.35))
+		var frame := Basis.from_euler(Vector3(deg_to_rad(rng.randf_range(-14.0, 14.0)), rng.randf() * TAU, deg_to_rad(rng.randf_range(-14.0, 14.0))))
+		frame.y *= height
+		blades.append(Transform3D(frame, center))
+
+
+func _plant_seagrass(parent: Node3D, blades: Array[Transform3D]) -> void:
+	var blade := PlaneMesh.new()
+	blade.orientation = PlaneMesh.FACE_Z
+	blade.size = Vector2(0.11, 1.05)
+	blade.subdivide_depth = 3
+	blade.material = _seagrass_mat
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.mesh = blade
+	batch.instance_count = blades.size()
+	for i in range(blades.size()):
+		batch.set_instance_transform(i, blades[i])
+	var patch := MultiMeshInstance3D.new()
+	patch.multimesh = batch
+	patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(patch)
 
 
 func _spawn_starfish(parent: Node3D, base_pos: Vector3, mat: Material, rng: RandomNumberGenerator) -> void:
-	var star := Node3D.new()
+	var star := MeshInstance3D.new()
+	star.mesh = _star_mesh
+	star.material_override = mat
 	star.position = base_pos
-	star.rotation.y = rng.randf() * TAU
+	var rise_x := get_seafloor_height(base_pos.x + 0.14, base_pos.z) - get_seafloor_height(base_pos.x - 0.14, base_pos.z)
+	var rise_z := get_seafloor_height(base_pos.x, base_pos.z + 0.14) - get_seafloor_height(base_pos.x, base_pos.z - 0.14)
+	star.basis = Basis(Quaternion(Vector3.UP, Vector3(-rise_x, 0.28, -rise_z).normalized())) * Basis(Vector3.UP, rng.randf() * TAU)
+	star.visibility_range_end = 31.0
 	parent.add_child(star)
-
-	var arm_mesh := BoxMesh.new()
-	arm_mesh.size = Vector3(0.08, 0.035, 0.36)
-	arm_mesh.material = mat
-
-	for i in range(5):
-		var arm := MeshInstance3D.new()
-		arm.mesh = arm_mesh
-		arm.rotation_degrees.y = float(i) * 72.0
-		star.add_child(arm)
 
 
 func _spawn_sea_urchin(parent: Node3D, base_pos: Vector3, mat: Material, rng: RandomNumberGenerator) -> void:
 	var inst := MeshInstance3D.new()
-	var sph := SphereMesh.new()
-	var rad: float = rng.randf_range(0.14, 0.24)
-	sph.radius = rad
-	sph.height = rad * 1.5
-	sph.radial_segments = 10
-	sph.rings = 6
-	sph.material = mat
-	inst.mesh = sph
+	inst.mesh = _urchin_mesh
+	inst.material_override = mat
+	inst.scale = Vector3.ONE * rng.randf_range(0.14, 0.24)
 	inst.position = base_pos
+	inst.visibility_range_end = 35.0
 	inst.add_to_group("venomous_urchin")
 	parent.add_child(inst)
 
