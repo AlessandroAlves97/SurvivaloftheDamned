@@ -43,13 +43,15 @@ void fragment() {
 		float z = texture(depth_texture, SCREEN_UV).r;
 		vec4 bottom = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, mix(CLIP_SPACE_FAR, 1.0, z), 1.0);
 		float thickness = max(VERTEX.z - bottom.z / max(bottom.w, 0.00001), 0.0);
-		float deep = smoothstep(0.2, 12.5, thickness);
-		float swash = 0.075 + 0.06 * sin(wave_time * 1.7 + sea_pos.x * 1.7 + sea_pos.y);
-		float edge = 1.0 - smoothstep(0.02, swash + ripples.x * 0.36, thickness);
-		float foam = edge * smoothstep(0.34, 0.83, ripples.y + edge * 0.12);
-		vec3 water = mix(shallow_color, deep_color, 0.8 * deep + 0.2 * fresnel);
+		float deep = smoothstep(0.18, 10.8, thickness + (ripples.y - 0.5) * 0.69);
+		float surf = sin(1.62 * wave_time + dot(sea_pos, vec2(1.1, 0.76)) + ripples.x * 4.0);
+		float edge = 1.0 - smoothstep(0.02, 0.27 + 0.11 * surf + ripples.x * 0.48, thickness);
+		float lace = smoothstep(0.32, 0.79, ripples.y + edge * 0.27);
+		float foam = edge * lace;
+		vec3 lagoon = mix(vec3(0.10, 0.40, 0.40), shallow_color, 0.34 + ripples.y * 0.23);
+		vec3 water = mix(lagoon, deep_color, 0.8 * deep + 0.2 * fresnel);
 		ALBEDO = mix(water, foam_color, foam);
-		ALPHA = mix(0.42, 0.91, deep) + (1.0 - deep) * max(foam, fresnel) * 0.54;
+		ALPHA = mix(0.55, 0.92, deep) + (1.0 - deep) * max(foam, fresnel) * 0.45;
 	} else {
 		ALBEDO = mix(vec3(0.04, 0.28, 0.38), vec3(0.2, 0.55, 0.68), 1.0 - fresnel);
 		ALPHA = 0.75;

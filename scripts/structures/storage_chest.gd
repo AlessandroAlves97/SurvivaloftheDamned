@@ -89,3 +89,14 @@ func take_tool_hit(tool: String, player: Node, impact_point: Vector3) -> void:
 		feedback += " Itens recuperados no inventário."
 	player.receive_resources(recovered, feedback)
 	queue_free()
+
+
+func snapshot() -> Dictionary:
+	return {"items": contents(), "hits": _axe_hits_left}
+
+
+func restore(data: Dictionary) -> void:
+	_contents.clear()
+	for item: String in data.items:
+		store(item, int(data.items[item]))
+	_axe_hits_left = int(data.hits)

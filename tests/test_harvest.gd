@@ -34,6 +34,13 @@ func _run() -> void:
 	player = current_scene.player
 	terrain = get_first_node_in_group("seafloor")._terrain
 	pop = terrain._island_population
+	var library := pop._meshes
+	_check(library.apple != library.coastal_tree, "macieira com copa própria")
+	for tree: ArrayMesh in [library.palm, library.banana, library.apple, library.coastal_tree]:
+		var bounds := tree.get_aabb()
+		_check(bounds.position.y < 0 and bounds.end.y > 3.0, "base no solo e copa acima do jogador")
+		_check(tree.get_surface_count() == 1 and tree.surface_get_material(0) is ShaderMaterial, "tronco e folhas na mesma superfície")
+	_check(library.mineable_boulder != library.boulder and library.fiber != library.grass, "materiais coletáveis distinguíveis")
 	for island in range(3, 6):
 		var types := {}
 		for entries: Array in pop._layout.values():
@@ -78,6 +85,8 @@ func _harvest() -> void:
 	eat.action = "eat_item"
 	eat.pressed = true
 	player._unhandled_input(eat)
+	_check(player.inventory.coconut == 1, "aguarda a mordida")
+	await _frames(33)
 	_check(player.hunger > 29 and player.thirst > 38, "coco alimenta e hidrata")
 	_check(player.inventory.coconut_seed == 1 and player.hotbar[0] == "", "broto e fim da pilha")
 	tree.take_tool_hit("axe", player, original)
@@ -132,12 +141,12 @@ func _harvest() -> void:
 
 func _orchard() -> void:
 	player.receive_resources({"apple": 1, "banana": 1}, "")
-	player._open_inventory_menu()
 	for item in ["apple", "banana"]:
+		player._open_inventory_menu()
 		player._consume_inventory_item(item)
 		player._consume_inventory_item(item)
+		await _frames(58)
 		_check(player.inventory[item + "_seed"] == 1, "uma muda ou semente por " + item)
-	player._close_all_submenus()
 	player._assign_hotbar_item("apple_seed", 1)
 	player._plant("apple_seed")
 	_check(player.inventory.apple_seed == 1, "falha não gasta semente")

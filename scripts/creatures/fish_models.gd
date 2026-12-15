@@ -1,6 +1,7 @@
 extends RefCounted
 
 const MarineMesh := preload("res://scripts/creatures/marine_mesh.gd")
+const BlenderFish := preload("res://scripts/creatures/blender_fish.gd")
 const Anglerfish := preload("res://scripts/creatures/anglerfish.gd")
 enum Species { REEF, FAN, SILVER, LANTERN }
 
@@ -22,20 +23,15 @@ static func parts(kind: int) -> Array:
 
 # The catch is a single inventory type, whether held or placed over the fire.
 static func catch_model() -> Node3D:
-	var fish := Node3D.new()
-	var meshes := parts(Species.REEF)
-	var size: Vector3 = FORM[Species.REEF]
-	for i in range(4):
-		var part := MeshInstance3D.new()
-		part.mesh = meshes[mini(i, 2)]
-		if i == 1:
-			part.position.z = size.z * 0.88
-		elif i >= 2:
-			var side := -1.0 if i == 2 else 1.0
-			part.position = Vector3(side * size.x * 0.91, -size.y * 0.16, -size.z * 0.29)
-			part.scale.x = side
-		fish.add_child(part)
-	return fish
+	return BlenderFish.model(Species.REEF).catch_model()
+
+
+# Each campfire owns its own cooking progress. Swimming fish keep the shared raw skin.
+static func cooking_skin(progress: float) -> ShaderMaterial:
+	var skin := ShaderMaterial.new()
+	skin.shader = preload("res://shaders/fish_scales.gdshader")
+	skin.set_shader_parameter("roast", progress)
+	return skin
 
 
 static func _build(kind: int) -> Array:

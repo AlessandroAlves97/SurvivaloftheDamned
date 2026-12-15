@@ -87,18 +87,25 @@ void fragment() {
 	float depth_attenuation = 1.0 - smoothstep(3.0, 43.0, depth);
 	float up_facing = smoothstep(0.1, 0.75, normal_y);
 	float caustics = caustic_pattern(xz, TIME * 0.85) * depth_attenuation * up_facing * caustic_strength * daylight;
-	float dry_shore = smoothstep(-0.42, 0.34, v_world_pos.y);
+	float dry_shore = smoothstep(-0.91, 0.15, v_world_pos.y);
+	float wetness = 1.0 - smoothstep(0.02, 0.38, v_world_pos.y + n_detail * 0.08);
 	float dry_rock = smoothstep(0.17, 0.45, slope + (n_detail - 0.5) * 0.15) * smoothstep(0.5, 3.3, v_world_pos.y);
-	vec3 beach_sand = mix(vec3(0.43, 0.34, 0.21), vec3(0.72, 0.60, 0.41),
-		n_macro * 0.62 + n_detail * 0.27 + sand_ripples * 0.11);
-	float grass_border = smoothstep(0.21, 0.79, v_turf + (n_detail - 0.5) * 0.31);
-	float grain = value_noise(xz * 2.9);
-	vec3 grass = mix(vec3(0.115, 0.235, 0.070), vec3(0.315, 0.450, 0.146),
-		n_macro * 0.45 + n_detail * 0.35 + grain * 0.20);
+	float grain = value_noise(xz * 3.9);
+	float flecks = (value_noise(xz * 21.0) - 0.5) * (1.0 - smoothstep(14.0, 36.0, -VERTEX.z));
+	float patches = smoothstep(0.24, 0.72, n_detail + grain * 0.26 - 0.14);
+	float ripples = sin(xz.y * 13.0 + xz.x * 4.6 + n_detail * 11.0);
+	vec3 beach_sand = mix(vec3(0.48, 0.365, 0.227), vec3(0.70, 0.586, 0.409),
+		n_macro * 0.35 + patches * 0.32 + grain * 0.26 + sand_ripples * 0.07);
+	beach_sand *= 1.0 + flecks * 0.105 + ripples * 0.022;
+	beach_sand *= mix(vec3(1.0), vec3(0.60, 0.68, 0.75), wetness);
+	float grass_border = smoothstep(0.23, 0.73, v_turf + (grain - 0.5) * 0.29 + (patches - 0.5) * 0.34);
+	vec3 grass = mix(vec3(0.09, 0.194, 0.081), vec3(0.315, 0.42, 0.119),
+		n_macro * 0.27 + patches * 0.49 + grain * 0.24);
+	grass *= 1.0 + 0.16 * flecks;
 	vec3 dry_ground = mix(beach_sand, grass, grass_border);
 	dry_ground = mix(dry_ground, vec3(0.33, 0.32, 0.29) * (0.85 + n_detail * 0.35), dry_rock * 0.65);
 
-	ALBEDO = mix(base_col + caustic_color * caustics, dry_ground, dry_shore);
-	ROUGHNESS = mix(0.92, 0.78, rock_mask);
+	ALBEDO = mix(base_col + caustic_color * caustics * mix(0.38, 0.88, smoothstep(0.0, 5.0, depth)), dry_ground, dry_shore);
+	ROUGHNESS = mix(0.92, 0.78, rock_mask) - 0.46 * wetness * dry_shore;
 	SPECULAR = 0.25;
 }

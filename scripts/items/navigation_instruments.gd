@@ -3,7 +3,7 @@ extends RefCounted
 const Meshes := preload("res://scripts/items/survival_meshes.gd")
 const WATCH_FACE := preload("res://assets/models/watch_face.svg")
 const COMPASS_FACE := preload("res://assets/ui/items/compass.svg")
-const LID := preload("res://assets/models/compass_lid.svg")
+
 
 var compass: Node3D
 var _card: MeshInstance3D
@@ -11,8 +11,8 @@ var _hour: Node3D
 var _minute: Node3D
 var _display: Label3D
 var _last_minute := -1
-var _brass := Meshes.material(Color("c69048"))
-var _rim := Meshes.material(Color("f5ce85"))
+var _brass := Meshes.material(Color("927044"))
+var _rim := Meshes.material(Color("c2a56d"))
 var _leather := Meshes.material(Color("562e24"))
 
 
@@ -73,7 +73,9 @@ func fit(left_arm: Node3D, right_hand: Node3D) -> void:
 
 
 func _make_case() -> void:
-	var oak := Meshes.material(Color("341f1b"))
+	var oak := ShaderMaterial.new()
+	oak.shader = preload("res://shaders/timber.gdshader")
+	oak.set_shader_parameter("tint", Vector3(0.56, 0.48, 0.43))
 	var bronze := Meshes.material(Color("a16936"))
 	bronze.metallic = 0.51
 	var hinge := Node3D.new()
@@ -90,14 +92,9 @@ func _make_case() -> void:
 		_octagon(base, 0.074, 0.002, 0.0, _brass)
 		_octagon(base, 0.0705, 0.002, 0.001, oak)
 	for side: float in [-1, 1]:
-		for axis in [Vector3.RIGHT, Vector3.UP]:
-			var trim := Meshes.box(compass, Vector3(0.129, 0.002, 0.001), _brass, axis * 0.026 * side + Vector3.BACK * 0.002)
-			if axis == Vector3.RIGHT:
-				trim.rotation.z = PI * 0.5
 		Meshes.shaft(compass, Vector3(side * 0.003, 0.067, 0.003), Vector3(side * 0.024, 0.067, 0.003), 0.005, bronze)
 		Meshes.box(hinge, Vector3(0.009, 0.014, 0.003), _rim, Vector3(side * 0.015, 0.006, 0.004))
 	Meshes.box(compass, Vector3(0.014, 0.01, 0.016), bronze, Vector3(0, -0.068, -0.007))
-	_artwork(lid, LID, 0.132, 0.0025)
 
 
 func _octagon(parent: Node3D, radius: float, depth: float, z: float, mat: Material) -> void:

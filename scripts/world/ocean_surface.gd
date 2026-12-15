@@ -15,13 +15,24 @@ var _elapsed := 0.0
 
 func _ready() -> void:
 	add_to_group("ocean_surface")
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_water.set_shader_parameter("waves", WAVES)
 	_water.set_shader_parameter("grid_step", GRID_STEP)
 
 
-func follow(point: Vector3, delta: float) -> void:
+func _process(delta: float) -> void:
+	# The world stops calling follow() in the pause menu. Keep the water moving.
+	if get_tree().paused:
+		_advance_waves(delta)
+
+
+func _advance_waves(delta: float) -> void:
 	_elapsed = wrapf(_elapsed + delta, 0.0, TAU * 100.0)
 	_water.set_shader_parameter("wave_time", _elapsed)
+
+
+func follow(point: Vector3, delta: float) -> void:
+	_advance_waves(delta)
 	global_position = Vector3(snappedf(point.x, GRID_STEP), global_position.y, snappedf(point.z, GRID_STEP))
 
 

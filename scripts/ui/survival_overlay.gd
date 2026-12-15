@@ -1,5 +1,7 @@
 extends CanvasLayer
 
+const Bindings := preload("res://scripts/player/control_bindings.gd")
+
 var _damage_overlay: ColorRect
 var _death_screen: ColorRect
 var _death_reason_label: Label
@@ -83,6 +85,10 @@ func _ready() -> void:
 	_death_prompt_label.add_theme_constant_override("outline_size", 4)
 	_death_prompt_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	vbox.add_child(_death_prompt_label)
+
+
+func update_shortcuts(settings: Bindings) -> void:
+	_death_prompt_label.text = "Pressione [%s] para renascer" % settings.label("jump")
 
 
 func flash(strength: float) -> void:

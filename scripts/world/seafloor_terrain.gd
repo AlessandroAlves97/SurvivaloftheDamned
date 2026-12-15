@@ -25,7 +25,7 @@ var _pending: Array[Vector2i] = []
 var _center := Vector2i(0x3fffffff, 0x3fffffff)
 
 
-func initialize(caves: Array[Dictionary], camps: Node3D) -> void:
+func initialize(caves: Array[Dictionary], camps: Node3D, voyage: Dictionary = {}) -> void:
 	_caves = caves
 	_noise.seed = 420891
 	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
@@ -34,11 +34,17 @@ func initialize(caves: Array[Dictionary], camps: Node3D) -> void:
 	_material.shader = SEAFLOOR_SHADER
 	_material.set_shader_parameter("caldera_center", CALDERA_SITE)
 	_island_population.initialize(CHUNK_SIZE, height_at, camps)
-	# Collision is ready under the raft before the player starts moving.
+	var start := Vector3.ZERO
+	if not voyage.is_empty():
+		_island_population.restore(voyage.islands)
+		var pos: Array = voyage.player.pos
+		start = Vector3(pos[0], pos[1], pos[2])
+	# Build collisions around the saved player before the first physics step.
+	var origin := _chunk_at(Vector2(start.x, start.z))
 	for z in range(-1, 2):
 		for x in range(-1, 2):
-			_build_chunk(Vector2i(x, z))
-	update_focus(Vector3.ZERO)
+			_build_chunk(origin + Vector2i(x, z))
+	update_focus(start)
 
 
 func _physics_process(delta: float) -> void:

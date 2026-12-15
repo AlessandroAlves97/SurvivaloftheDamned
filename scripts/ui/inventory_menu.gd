@@ -1,5 +1,6 @@
 extends PanelContainer
 
+const Bindings := preload("res://scripts/player/control_bindings.gd")
 const Catalog := preload("res://scripts/items/item_catalog.gd")
 const ItemSlot := preload("res://scripts/ui/item_slot.gd")
 const MIN_BAG_SLOTS: int = 12
@@ -10,6 +11,7 @@ signal craft_requested(item_id: String)
 signal consume_requested(item_id: String)
 signal close_requested
 
+var _hotkeys := PackedStringArray()
 var _selected_item: String = ""
 var _bag_slots: Array[ItemSlot] = []
 var _hotbar_slots: Array[ItemSlot] = []
@@ -41,9 +43,18 @@ func setup_hotbar(container: HBoxContainer, slot_count: int) -> void:
 		slot.name = "HotbarSlot%d" % (index + 1)
 		slot.hotbar_index = index
 		slot.pressed.connect(func(): hotbar_slot_pressed.emit(index))
+		slot.secondary_pressed.connect(func(item_id: String): consume_requested.emit(item_id))
 		slot.item_dropped.connect(_forward_drop)
 		_hotbar_slots.append(slot)
 	_on_visibility_changed()
+
+
+func update_shortcuts(settings: Bindings) -> void:
+	_close_button.text = "  Fechar [%s / Esc]  " % settings.label("toggle_inventory")
+	_hotkeys.clear()
+	for i in _hotbar_slots.size():
+		var key := settings.label("hotbar_%d" % (i + 1))
+		_hotkeys.append(key.replace("Clique Esq.", "ME").replace("Clique Dir.", "MD").left(7))
 
 
 func selected_item() -> String:
@@ -59,17 +70,16 @@ func show_crafted_feedback() -> void:
 
 
 func refresh(inventory: Dictionary, hotbar: Array[String], active_index: int, installed: Array[String]) -> void:
-	if not _selected_item.is_empty() and int(inventory.get(_selected_item, 0)) <= 0:
+	if _selected_item in hotbar or int(inventory.get(_selected_item, 0)) <= 0:
 		_selected_item = ""
 
 	var bag_index := 0
 	for item_id: String in Catalog.ITEMS:
 		var count: int = int(inventory.get(item_id, 0))
-		if count <= 0:
+		if count <= 0 or item_id in hotbar:
 			continue
 		var slot := _bag_slots[bag_index]
-		var equipped_index: int = hotbar.find(item_id)
-		slot.set_item(item_id, str(count), str(equipped_index + 1) if equipped_index >= 0 else "")
+		slot.set_item(item_id, str(count))
 		slot.set_highlighted(item_id == _selected_item)
 		if Catalog.FRUITS.has(item_id) or item_id == "fish" or item_id == "cooked_fish":
 			slot.tooltip_text += "\nClique direito para comer."
@@ -82,7 +92,7 @@ func refresh(inventory: Dictionary, hotbar: Array[String], active_index: int, in
 	for index in range(_hotbar_slots.size()):
 		var item_id: String = hotbar[index]
 		var count: int = int(inventory.get(item_id, 0))
-		_hotbar_slots[index].set_item(item_id, str(count) if count > 0 else "", str(index + 1))
+		_hotbar_slots[index].set_item(item_id, str(count) if count > 0 else "", _hotkeys[index])
 		_hotbar_slots[index].set_highlighted(index == active_index)
 
 	for item_id: String in Catalog.RECIPES:

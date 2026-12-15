@@ -1,92 +1,118 @@
 extends RefCounted
 
-# Sections are measured in mm along local Z (wrist to elbow).
-# Each ring stores z, half-width, half-height and vertical offset.
-var _skin := StandardMaterial3D.new()
-var _joints: Array[Node3D] = []
-var _thumb: Node3D
-var _side: float
+# One left-arm skin, mirrored at the root for the right arm. The existing
+# hand anchors still control held items, independently of the skin.
+const MODEL := preload("res://assets/models/player/castaway_arms.glb")
+const SKIN_SHADER := preload("res://shaders/castaway_skin.gdshader")
+const LINEN_SHADER := preload("res://shaders/nautical.gdshader")
+const FOREARM_LENGTH := 0.265
+const GRIP_OFFSET := Vector3(0, -0.031, -0.061)
+const GRASP := [1.14, 1.18, 1.10, 0.92]
+const SPREAD := [0.066, 0.015, -0.023, -0.084]
+
+var _model: Node3D
+var _hand: Node3D
+var _reflection: Basis
+var _skeleton: Skeleton3D
+var _elbow: int
+var _radius: int
+var _wrist: int
+var _palm: int
+var _axes: Basis
+var _digits: Array[Vector3i] = []
+var _thumb_rest: Quaternion
 
 
-func build(arm: Node3D, hand: Node3D, fingers: Node3D, side: float) -> MeshInstance3D:
-	_side = side
-	_skin.vertex_color_use_as_albedo = true
-	_skin.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP
-	_skin.roughness = 0.68
-	_skin.metallic_specular = 0.16
-	var forearm := _shape(arm, [
-		Vector4(-18, 24, 16, 0), Vector4(-10, 30, 18, 0), Vector4(0, 32, 20, 0), Vector4(13, 33, 22, 0),
-		Vector4(27, 33, 22, 0), Vector4(48, 35, 24, 0), Vector4(98, 40, 31, -2),
-		Vector4(161, 47, 40, -4), Vector4(199, 48, 42, -4), Vector4(229, 45, 41, -3),
-		Vector4(263, 40, 38, -1), Vector4(275, 31, 30, 0)])
-	forearm.position = hand.position
-	_shape(hand, [
-		Vector4(-84, 25, 8, -3), Vector4(-75, 39, 15, -1), Vector4(-64, 42, 17, -1),
-		Vector4(-43, 41, 19, -1), Vector4(-26, 37, 20, -2), Vector4(-11, 33, 20, 0),
-		Vector4(0, 32, 20, 0), Vector4(6, 30, 19, 0), Vector4(11, 24, 15, 0)])
-	_thumb = _shape(hand, [
-		Vector4(-63, 3, 4, -5), Vector4(-60, 9, 8, -4), Vector4(-49, 10, 9, -2),
-		Vector4(-38, 11, 10, 0), Vector4(-28, 12, 11, -1),
-		Vector4(-13, 16, 14, -2), Vector4(5, 18, 15, -2), Vector4(17, 11, 10, 0)], true)
-	_thumb.position = Vector3(side * 0.027, -0.006, -0.035)
-	fingers.position.z = -0.072
-	for i in range(4):
-		var length: float = [0.97, 1.04, 0.96, 0.76][i]
-		var width: float = [1.04, 1.0, 0.95, 0.84][i]
-		var proximal := _shape(fingers, [
-			Vector4(-41, 7, 7, -1), Vector4(-36, 10, 10, 0), Vector4(-22, 9, 9, -1),
-			Vector4(-8, 10, 11, 0), Vector4(1, 10, 13, 0), Vector4(8, 7, 9, 0), Vector4(12, 3, 4, -2)])
-		proximal.position = Vector3((0.027 - i * 0.018) * side, -0.001, 0.004 if i == 3 else -0.002)
-		proximal.scale = Vector3(width, width, length)
-		proximal.rotation.y = (i - 1.25) * 0.012 * side
-		var tip := _shape(proximal, [
-			Vector4(-43, 3, 4, -8), Vector4(-40, 7, 7, -7), Vector4(-34, 8, 8, -6),
-			Vector4(-22, 8, 8, -2), Vector4(-18, 9, 9, -1), Vector4(-7, 8, 9, 0),
-			Vector4(0, 9, 9, 0), Vector4(6, 5, 5, 0)], true)
-		tip.position.z = -0.035
-		_joints.append(tip)
-	return forearm
+func build(arm: Node3D, hand: Node3D, sections: Array[MeshInstance3D], left: bool) -> void:
+	_hand = hand
+	_reflection = Basis.IDENTITY if left else Basis.FLIP_X
+	_model = MODEL.instantiate() as Node3D
+	_model.transform = Transform3D(_reflection, hand.position)
+	_skeleton = _model.get_node("Armature/Skeleton3D")
+	var skin := _skeleton.get_node("Forearm") as MeshInstance3D
+	var complexion := ShaderMaterial.new()
+	complexion.shader = SKIN_SHADER
+	skin.material_override = complexion
+	skin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Cuff and upper sleeve follow the shoulder and elbow markers directly.
+	var linen := ShaderMaterial.new()
+	linen.shader = LINEN_SHADER
+	for i in sections.size():
+		var piece := _model.get_node("Shirt" if i == 0 else "Cuff") as MeshInstance3D
+		sections[i].mesh = piece.mesh
+		sections[i].material_override = linen
+		sections[i].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		piece.free()
+	arm.add_child(_model)
+	_elbow = _skeleton.find_bone("Elbow")
+	_radius = _skeleton.find_bone("Radius")
+	_wrist = _skeleton.find_bone("Wrist")
+	_palm = _skeleton.find_bone("Palm")
+	_axes = _skeleton.get_bone_global_rest(_palm).basis
+	for prefix in ["Digit0", "Digit1", "Digit2", "Digit3", "Thumb"]:
+		_digits.append(Vector3i(_skeleton.find_bone(prefix + "A"),
+				_skeleton.find_bone(prefix + "B"), _skeleton.find_bone(prefix + "C")))
+	_thumb_rest = _skeleton.get_bone_rest(_digits[4].x).basis.get_rotation_quaternion()
 
 
-func flex(curl: float) -> void:
+func flex(curl: float, reach: float = 1.0, handle: Node3D = null, cupped := false) -> void:
+	var palm := _hand.basis
+	_model.transform = Transform3D(_reflection, _hand.position)
+	if handle:
+		# The animation drives the item. Fit the palm across its shaft without
+		# changing the item path, the camera or the position of the elbow.
+		var across := -(palm * handle.basis.y).normalized()
+		var back := Vector3.BACK.slide(across).normalized()
+		if not back.is_zero_approx():
+			palm = Basis(across, back.cross(across), back)
+			var wrist := _hand.transform * handle.position - palm * GRIP_OFFSET
+			var forearm := wrist - (_hand.position + Vector3.BACK * FOREARM_LENGTH)
+			var turn := Basis(Quaternion(Vector3.FORWARD, forearm.normalized()))
+			_model.transform = Transform3D(turn * _reflection, wrist)
+			palm = turn.inverse() * palm
+			reach = forearm.length() / FOREARM_LENGTH
+	_pose_wrist(palm, reach)
+	_pose_digits(curl, cupped)
+
+
+func _pose_wrist(palm: Basis, reach: float) -> void:
+	# The Blender skeleton uses +Y along each bone. Isolate axial rotation
+	# from the wrist bend so a turned palm doesn't pinch the forearm.
+	var local := _reflection * palm * _reflection
+	var pose := (_axes.inverse() * local * _axes).get_rotation_quaternion()
+	var twist := Quaternion(0.0, pose.y, 0.0, pose.w)
+	twist = twist.normalized() if twist.length_squared() > 0.0001 else Quaternion.IDENTITY
+	var bend := Quaternion.IDENTITY.slerp(twist.inverse() * pose, 0.5)
+	_skeleton.set_bone_pose_position(_elbow, _skeleton.get_bone_rest(_elbow).origin * reach)
+	# Translate both ends instead of scaling a parent of a rotated wrist.
+	# The skin weights distribute the change in length along the forearm.
+	_skeleton.set_bone_pose_position(_radius, _skeleton.get_bone_rest(_radius).origin * reach)
+	var roll := Quaternion.IDENTITY.slerp(twist, 0.78)
+	_skeleton.set_bone_pose_rotation(_elbow, _axes.get_rotation_quaternion() * roll)
+	_skeleton.set_bone_pose_rotation(_radius, roll.inverse() * twist)
+	_skeleton.set_bone_pose_rotation(_wrist, bend)
+	_skeleton.set_bone_pose_rotation(_palm, bend)
+
+
+func _pose_digits(curl: float, cupped: bool) -> void:
 	var grip := clampf(-curl / 51.0, 0.0, 1.0)
+	# Empty hands can close past the cylinder left for a tool handle.
+	var fist := smoothstep(51.0, 70.0, -curl)
 	for i in range(4):
-		_joints[i].rotation_degrees.x = -4.0 - grip * (68.0 + i * 5.0)
-	_thumb.rotation_degrees = Vector3(-8.0 - grip * 30.0, _side * lerpf(-40, 12, grip), _side * 20.0)
-
-
-func _shape(parent: Node3D, rings: Array[Vector4], nail := false) -> MeshInstance3D:
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var previous := PackedVector3Array()
-	const SIDES := 16
-	for i in range(rings.size()):
-		var ring: Vector4 = rings[i]
-		var points := PackedVector3Array()
-		for j in range(SIDES):
-			var angle := j * TAU / SIDES
-			points.append(Vector3(cos(angle) * ring.y, sin(angle) * ring.z + ring.w, ring.x) * 0.001)
-		if i > 0:
-			for j in range(SIDES):
-				var k := (j + 1) % SIDES
-				var tone := Color("a6674b")
-				if nail and i == 2 and j in [2, 3, 4, 5]:
-					tone = Color("cb9075")
-				surface.set_color(tone)
-				for p: Vector3 in [previous[j], points[j], points[k], previous[j], points[k], previous[k]]:
-					surface.add_vertex(p)
-		if i == 0 or i == rings.size() - 1:
-			surface.set_color(Color("a9694c"))
-			for j in range(1, SIDES - 1):
-				surface.add_vertex(points[0])
-				surface.add_vertex(points[j if i == 0 else j + 1])
-				surface.add_vertex(points[j + 1 if i == 0 else j])
-		previous = points
-	surface.generate_normals()
-	surface.index()
-	surface.set_material(_skin)
-	var mesh := MeshInstance3D.new()
-	mesh.mesh = surface.commit()
-	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(mesh)
-	return mesh
+		var finger := _digits[i]
+		var spread: float = SPREAD[i] * (1.0 - grip)
+		var bend := curl * lerpf(1.06 + 0.085 * i, GRASP[i], smoothstep(0.48, 0.84, grip))
+		var base := deg_to_rad(lerpf(bend, -78.0 - 2.0 * i, fist))
+		_skeleton.set_bone_pose_rotation(finger.x, Quaternion(Vector3.BACK, -spread) * Quaternion(Vector3.RIGHT, base))
+		_skeleton.set_bone_pose_rotation(finger.y, Quaternion(Vector3.RIGHT, deg_to_rad(-grip * lerpf(76.0 - 3.0 * i, 102.0, fist))))
+		_skeleton.set_bone_pose_rotation(finger.z, Quaternion(Vector3.RIGHT, deg_to_rad(-grip * lerpf(44.0 + 2.0 * i, 62.0, fist))))
+	var thumb := _digits[4]
+	var opposition := Quaternion(Vector3.BACK, 0.07 + grip * 0.62 + fist * 0.17)
+	var lift := 0.48 * smoothstep(-13.0, -4.0, curl) - 0.52 * grip + fist * 0.14
+	if cupped:
+		# Bring the thumb around the near side, opposite the fingertips.
+		lift = -0.88
+		opposition = Quaternion(Vector3.BACK, 0.49)
+	_skeleton.set_bone_pose_rotation(thumb.x, Quaternion(Vector3.RIGHT, lift) * opposition * _thumb_rest)
+	_skeleton.set_bone_pose_rotation(thumb.y, Quaternion(Vector3.BACK, 0.05 + 0.40 * grip + 0.17 * fist))
+	_skeleton.set_bone_pose_rotation(thumb.z, Quaternion(Vector3.BACK, 0.02 + 0.62 * grip))

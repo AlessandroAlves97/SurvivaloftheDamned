@@ -1,11 +1,13 @@
 extends StaticBody3D
 
 const FruitModels := preload("res://scripts/items/fruit_models.gd")
+const FruitTarget := preload("res://scripts/world/hanging_fruit.gd")
 const HarvestDebris := preload("res://scripts/effects/harvest_debris.gd")
 
 enum Kind { TREE, FIBER, STONE, MINEABLE_ROCK }
 
 signal fruit_dropped(item: String, start: Vector3, base: Vector3, index: int)
+signal crop_changed(mask: int)
 signal remaining_changed(remaining: int)
 
 var kind: Kind
@@ -17,14 +19,16 @@ var stump: MeshInstance3D
 var hit_shape: CollisionShape3D
 var rock_hull: ConvexPolygonShape3D
 var _fruit := ""
+var _picked := 0
 var _crop: Array[MeshInstance3D] = []
 var _shrink_tween: Tween
 
 
-func grow_fruit(item: String) -> void:
+func grow_fruit(item: String, picked := 0) -> void:
 	if item.is_empty() or remaining <= 0:
 		return
 	_fruit = item
+	_picked = picked
 	for point: Vector3 in FruitModels.CLUSTERS[item]:
 		var fruit := MeshInstance3D.new()
 		fruit.mesh = FruitModels.model(item)
@@ -32,17 +36,46 @@ func grow_fruit(item: String) -> void:
 		fruit.visibility_range_end = 38.0
 		fruit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		standing.add_child(fruit)
+		fruit.visible = not (_picked & (1 << _crop.size()))
+		FruitTarget.new().setup(self, fruit, item, _crop.size())
 		_crop.append(fruit)
-	# One fruit fell with the first hit, even if the island has since unloaded.
-	_crop[0].visible = remaining == total_hits
+
+
+func _set_picked(index: int, picked: bool) -> void:
+	var fruit := _crop[index]
+	fruit.visible = not picked
+	fruit.get_node("Harvest").collision_layer = 0 if picked else FruitTarget.LAYER
+
+
+func pick_fruit(index: int) -> bool:
+	if remaining <= 0 or index < 0 or index >= _crop.size() or not _crop[index].visible:
+		return false
+	_set_picked(index, true)
+	_picked |= 1 << index
+	crop_changed.emit(_picked)
+	return true
+
+
+func ripen() -> void:
+	if remaining > 0:
+		_picked = 0
+		for i in _crop.size():
+			_set_picked(i, false)
 
 
 func _drop_fruit() -> void:
-	for i in range(_crop.size()):
-		var fruit := _crop[i]
-		if fruit.visible and (i == 0 or remaining == 0):
-			fruit.hide()
-			fruit_dropped.emit(_fruit, fruit.global_position, global_position, i)
+	if remaining != 0 and remaining != total_hits - 1:
+		return
+	for i in _crop.size():
+		if not _crop[i].visible:
+			continue
+		if remaining == 0:
+			_set_picked(i, true)
+		else:
+			pick_fruit(i)
+		fruit_dropped.emit(_fruit, _crop[i].global_position, global_position, i)
+		if remaining > 0:
+			break
 
 
 func _ready() -> void:
@@ -80,6 +113,14 @@ func _collect(player: Node, item_id: String, feedback: String) -> void:
 	remaining_changed.emit(remaining)
 	player.receive_resources({item_id: amount}, feedback)
 	queue_free()
+
+
+func punch_penalty() -> int:
+	match kind:
+		Kind.TREE: return 3
+		Kind.STONE: return 4
+		Kind.MINEABLE_ROCK: return 5
+	return 0
 
 
 func can_take_tool_hit(tool: String) -> bool:

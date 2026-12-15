@@ -114,13 +114,82 @@ func _run() -> void:
 	fish.species = Models.Species.LANTERN
 	current_scene.add_child(fish)
 	_check(fish._lure_light.is_visible_in_tree() and fish._lure_light.omni_range < 1.0, "luz local na isca")
+	var original := Models.parts(Models.Species.LANTERN)
+	var imported: Mesh = fish.body_mesh.mesh
+	_check(imported != original[0] and fish.body_mesh.material_override is ShaderMaterial, "modelo do Blender por padrão")
+	_check(fish.left_fin.position.x < 0.0 and fish.right_fin.position.x > 0.0 and is_equal_approx(fish.tail_pivot.position.z, 0.26), "encaixes das nadadeiras e da cauda")
+	_check(fish._lure_light.position.is_equal_approx(Vector3(0, 0.081, -0.282)), "luz no bulbo do modelo")
+	var before: Vector3 = fish._lure_light.global_position
+	fish.animate_swim(0.2)
+	_check(fish.lure.rotation.length() > 0 and not before.is_equal_approx(fish._lure_light.global_position), "balanço da isca com a luz")
+	fish.use_blender_model = false
+	fish.setup_fish(Vector3.DOWN * 60, Vector3.DOWN * 60, Models.Species.LANTERN)
+	_check(fish.body_mesh.mesh == original[0] and fish.body_mesh.material_override == null, "modelo procedural disponível")
+	_check(fish.lure.transform == Transform3D.IDENTITY and fish._lure_light.position.is_equal_approx(fish.lure.mesh.get_aabb().get_center()), "isca original restaurada")
+	fish.use_blender_model = true
+	fish.setup_fish(Vector3.DOWN * 60, Vector3.DOWN * 60, Models.Species.LANTERN)
+	_check(fish.body_mesh.mesh == imported and fish.lure.get_child_count() == 1, "reutiliza a malha e a luz")
 	fish.setup_fish(Vector3.DOWN * 8, Vector3.DOWN * 8, Models.Species.REEF)
 	_check(not fish._lure_light.is_visible_in_tree(), "peixe de recife sem luz")
+	_check(fish.lure.mesh == null and fish.body_mesh.lod_bias == 1.0, "recife sem a haste do abismo")
+	for species in range(Models.Species.LANTERN):
+		var depth: Vector3 = Vector3.DOWN * [9.0, 15.0, 35.0][species]
+		fish.setup_fish(depth, depth, species)
+		var skin: Mesh = fish.body_mesh.mesh
+		_check(skin != Models.parts(species)[0] and skin.get_aabb().size.z > 0.4, "nova malha na escala original %d" % species)
+		_check(fish.left_fin.mesh != fish.right_fin.mesh and fish.left_fin.position.x < 0 and fish.right_fin.position.x > 0, "nadadeiras independentes %d" % species)
+		_check(not fish.lure.visible and fish.tail_pivot.position.z > 0.19, "cauda sem luz %d" % species)
+		fish.use_blender_model = false
+		fish.setup_fish(depth, depth, species)
+		_check(fish.body_mesh.mesh == Models.parts(species)[0] and fish.left_fin.scale.x < 0 and fish.body_mesh.material_override == null, "modelo antigo %d" % species)
+		fish.use_blender_model = true
+		fish.setup_fish(depth, depth, species)
+		_check(fish.body_mesh.mesh == skin, "malha compartilhada %d" % species)
+	fish.setup_fish(Vector3.DOWN * 8, Vector3.DOWN * 8, Models.Species.REEF)
+	var catch_mesh := player.held_fish.get_node("BodyMesh") as MeshInstance3D
+	_check(catch_mesh.mesh == fish.body_mesh.mesh and catch_mesh.get_active_material(0) is ShaderMaterial, "mesma espécie para o peixe na mão")
 	var shark = get_first_node_in_group("shark")
 	var model := shark.get_node("Visuals/TripoShark") as Node3D
 	var body := model.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
 	var capsule := shark.get_node("AttackTarget/CollisionShape3D").shape as CapsuleShape3D
 	_check(absf(body.mesh.get_aabb().size.z - capsule.height) < 0.01, "tubarão na escala da colisão")
 	_check(shark._skin.get_shader_parameter("skin") is Texture2D, "textura do modelo vinculada à animação")
+	await _check_gallery()
 	print("Navegação — %d verificações, %d falhas" % [checks, failures])
 	quit(1 if failures else 0)
+
+
+func _check_gallery() -> void:
+	if change_scene_to_file("res://scenes/creatures/anglerfish_comparison.tscn") != OK:
+		_check(false, "carrega a galeria")
+		return
+	await scene_changed
+	var gallery = current_scene
+	for kind in range(4):
+		var original = gallery._models[0]
+		var updated = gallery._models[1]
+		_check(original.species == kind and updated.species == kind, "mesma espécie na comparação %d" % kind)
+		_check(original.body_mesh.mesh != updated.body_mesh.mesh, "malhas distintas na comparação %d" % kind)
+		_key(KEY_RIGHT)
+	_key(KEY_4)
+	_check(gallery._models.size() == 4, "quatro espécies na galeria")
+	_key(KEY_SPACE)
+	var cycle: float = gallery._models[0]._swim_cycle
+	await process_frame
+	await process_frame
+	_check(gallery._models[0]._swim_cycle == cycle, "pausa o nado da galeria")
+	_key(KEY_LEFT)
+	_check(gallery._models.size() == 2 and gallery._models[1].species == Models.Species.LANTERN, "volta ao comparativo do peixe-lanterna")
+	_key(KEY_2)
+	_check(not gallery._models[0].is_visible_in_tree() and gallery._models[1].is_visible_in_tree(), "isola a nova versão")
+	_key(KEY_R)
+	_check(gallery._models[0].is_visible_in_tree() and not gallery._frozen, "restaura a comparação")
+
+
+func _key(code: Key) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.pressed = true
+	root.push_input(event, true)
+	event.pressed = false
+	root.push_input(event, true)

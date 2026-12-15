@@ -4,18 +4,30 @@ extends RefCounted
 const Meshes := preload("res://scripts/items/survival_meshes.gd")
 const TIMBER := preload("res://shaders/timber.gdshader")
 static var _decks: Dictionary[Vector2, ArrayMesh] = {}
-static var _cord := Meshes.material(Color("cfad72"))
+static var _cord := Meshes.material(Color("967650"))
 static var _peg := Meshes.material(Color("513424"))
 
 
 static func add_deck(parent: Node3D, center: Vector3, size: float, variant: int) -> void:
+	var deck := MeshInstance3D.new()
+	deck.mesh = deck_mesh(size, variant)
+	deck.position = center
+	parent.add_child(deck)
+
+
+# Tie the new planks to the older ones just below the seam left by the rail.
+static func add_joint(parent: Node3D, center: Vector3, side: Vector2i, length_m: float) -> void:
+	var beam := Meshes.box(parent, Vector3(length_m - 0.016, 0.12, 0.26), _peg, center - Vector3.UP * 0.18)
+	if side.x != 0:
+		beam.rotation.y = PI * 0.5
+		beam.position.y -= 0.012
+
+
+static func deck_mesh(size: float, variant: int) -> ArrayMesh:
 	var key := Vector2(size, variant)
 	if not _decks.has(key):
 		_decks[key] = _build_deck(size, variant)
-	var deck := MeshInstance3D.new()
-	deck.mesh = _decks[key]
-	deck.position = center
-	parent.add_child(deck)
+	return _decks[key]
 
 
 static func _build_deck(size: float, variant: int) -> ArrayMesh:
@@ -35,17 +47,58 @@ static func _build_deck(size: float, variant: int) -> ArrayMesh:
 	peg.bottom_radius = 0.026
 	peg.radial_segments = 7
 	peg.rings = 0
+	var wreck := variant == 0
+	var half := size * 0.5
 	var count := roundi(size / 0.38)
 	var pitch := size / count
+	var left := Vector2.ONE * (-half + 0.01)
 	for i in range(count):
-		var x := (i + 0.5) * pitch - size * 0.5
-		var y := rng.randf_range(-0.009, 0.003)
-		var end := size * 0.5 - rng.randf_range(0.008, 0.052)
-		var origin := Vector3(x, y, rng.randf_range(-0.008, 0.008))
-		_plank(boards, origin, pitch * 0.5 - 0.006, end, rng.randf_range(0.0, 40.0))
+		# Share each seam between its neighbours, but shift the two ends independently.
+		var right := Vector2.ONE * (-half + (i + 1) * pitch)
+		var drift := 0.073 if wreck else 0.022
+		if i < count - 1:
+			right += Vector2(rng.randf_range(-drift, drift), rng.randf_range(-drift, drift))
+		else:
+			right -= Vector2.ONE * 0.01
+		var gap := rng.randf_range(0.006, 0.016 if wreck else 0.009)
+		var y := rng.randf_range(-0.015 if wreck else -0.006, 0.005)
+		var tilt := rng.randf_range(-0.009, 0.009)
+		var front := _end_profile(rng, half, wreck, i % 4 == 1)
+		var stern := _end_profile(rng, half, wreck, i % 4 == 3 or i == 0)
+		if wreck:
+			# Abrupt changes in length break up the silhouette of the salvaged planks.
+			if i == 2 or i == count - 2:
+				for k in stern.size():
+					stern[k] -= 0.13 * (1.0 - float(k) / stern.size())
+			if i == 0:
+				left.x += 0.068
+			elif i == count - 1:
+				right.y -= 0.077
+		var seed_offset := rng.randf_range(0.0, 40.0)
+		var bow := _row(left.x + gap, right.x - gap, y - tilt, -1.0, front)
+		var aft := _row(left.y + gap, right.y - gap, y + tilt, 1.0, stern)
+		if wreck and i in [1, 5, 8]:
+			# Two short lengths spliced over a bearer. Keep an uneven split between them.
+			var t := rng.randf_range(0.28, 0.72)
+			var splice := _end_profile(rng, 0.0, true, true)
+			var joint := PackedVector3Array()
+			var next := PackedVector3Array()
+			for k in bow.size():
+				var point := bow[k].lerp(aft[k], t)
+				point.z = lerpf(-half, half, t) + splice[k] * 0.58
+				joint.append(point)
+				next.append(point + Vector3(0, 0.006, rng.randf_range(0.018, 0.044)))
+			_plank(boards, bow, joint, seed_offset)
+			_plank(boards, next, aft, seed_offset + 2.36)
+		else:
+			_plank(boards, bow, aft, seed_offset)
 		for direction: float in [-1.0, 1.0]:
-			var pin := origin + Vector3(rng.randf_range(-0.046, 0.046), 0.0, direction * size * 0.36)
+			var t := 0.5 + direction * 0.36
+			var pin := Vector3(lerpf(left.x + right.x, left.y + right.y, t) * 0.5,
+					y + direction * tilt * 0.72, direction * size * 0.36)
+			pin.x += rng.randf_range(-0.046, 0.046)
 			pins.append_from(peg, 0, Transform3D(Basis.IDENTITY, pin))
+		left = right
 	var beam := BoxMesh.new()
 	beam.size = Vector3(size - 0.028, 0.17, 0.26)
 	for side: float in [-1.0, 1.0]:
@@ -55,24 +108,59 @@ static func _build_deck(size: float, variant: int) -> ArrayMesh:
 	return result
 
 
-# Extrude an octagonal cross section. UVs are in metres, offset for each plank.
-static func _plank(surface: SurfaceTool, origin: Vector3, w: float, end: float, seed_offset: float) -> void:
-	var section := PackedVector2Array([Vector2(-w + 0.017, 0), Vector2(w - 0.017, 0),
-		Vector2(w, -0.017), Vector2(w, -0.125), Vector2(w - 0.02, -0.145),
-		Vector2(-w + 0.02, -0.145), Vector2(-w, -0.125), Vector2(-w, -0.017)])
-	for i in range(section.size()):
-		var a := Vector3(section[i].x, section[i].y, 0)
-		var b := Vector3(section[(i + 1) % 8].x, section[(i + 1) % 8].y, 0)
-		var back := Vector3.BACK * end
-		surface.set_normal(Vector3.BACK.cross(b - a).normalized())
-		for v: Vector3 in [a - back, b - back, b + back, a - back, b + back, a + back]:
-			surface.set_uv(Vector2(v.x + seed_offset, v.z))
-			surface.add_vertex(origin + v)
-		for side: float in [-1.0, 1.0]:
-			surface.set_normal(Vector3.BACK * side)
-			for v: Vector3 in [Vector3.DOWN * 0.07, a if side > 0 else b, b if side > 0 else a]:
-				surface.set_uv(Vector2(v.x + seed_offset, v.y))
-				surface.add_vertex(origin + v + side * back)
+# Long splinters parallel to the grain, with occasional missing corners.
+static func _end_profile(rng: RandomNumberGenerator, half: float, wreck: bool, split: bool) -> PackedFloat32Array:
+	var loss := rng.randf_range(0.012, 0.125 if wreck else 0.038)
+	var skew := rng.randf_range(-0.055, 0.055) if wreck else 0.01
+	var notch := rng.randi_range(2, 7)
+	var profile := PackedFloat32Array()
+	for k in range(10):
+		var cut := loss + skew * (k - 4.5) / 4.5 + rng.randf_range(0.0, 0.032 if wreck else 0.007)
+		if wreck and split:
+			cut += 0.205 if k == notch else rng.randf_range(0.0, 0.074)
+			cut += 0.075 * maxf(0.0, 1.0 - absf(k - notch) * 0.45)
+		profile.append(half - clampf(cut, 0.003, 0.39))
+	return profile
+
+
+static func _row(left: float, right: float, height: float, direction: float, profile: PackedFloat32Array) -> PackedVector3Array:
+	var row := PackedVector3Array()
+	for k in profile.size():
+		var edge := k == 0 or k == profile.size() - 1
+		var u := float(k - 1) / (profile.size() - 3)
+		var x := lerpf(left + 0.014, right - 0.014, u)
+		if edge:
+			x = left if k == 0 else right
+		row.append(Vector3(x, height - (0.014 if edge else 0.0), direction * profile[k]))
+	return row
+
+
+static func _plank(surface: SurfaceTool, front: PackedVector3Array, back: PackedVector3Array, offset: float) -> void:
+	const DROP := Vector3.DOWN * 0.145
+	for k in range(1, front.size()):
+		var a := front[k - 1]
+		var b := front[k]
+		var c := back[k]
+		var d := back[k - 1]
+		_face(surface, a, b, c, d, offset)
+		_face(surface, d + DROP, c + DROP, b + DROP, a + DROP, offset)
+		_face(surface, a + DROP, b + DROP, b, a, offset)
+		_face(surface, d, c, c + DROP, d + DROP, offset)
+		if k == 1:
+			_face(surface, a + DROP, a, d, d + DROP, offset)
+		if k == front.size() - 1:
+			_face(surface, b, b + DROP, c + DROP, c, offset)
+
+
+static func _face(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, offset: float) -> void:
+	var n := (d - a).cross(b - a).normalized()
+	surface.set_normal(n)
+	for p: Vector3 in [a, b, c, a, c, d]:
+		var uv := Vector2(p.x, p.z)
+		if absf(n.y) < 0.1:
+			uv = Vector2(p.y, p.z) if absf(n.x) > absf(n.z) else Vector2(p.x, p.y)
+		surface.set_uv(uv + Vector2(offset, 0))
+		surface.add_vertex(p)
 
 
 static func rig_mast(mast: Node3D) -> void:

@@ -9,6 +9,7 @@ const PropMeshes := preload("res://scripts/world/island_prop_meshes.gd")
 
 enum Prop { TREE, FIBER, STONE, BOULDER, GRASS, MINEABLE_ROCK }
 
+const RIPEN_SECONDS := 600.0
 const GROW_SECONDS := 120.0
 const RENEW_SECONDS := {
 	Prop.TREE: 900.0, Prop.FIBER: 300.0, Prop.STONE: 300.0,
@@ -19,6 +20,7 @@ var _island := 0
 var _tree_number := 0
 var _drops: Node3D
 var _clock := 0.0
+var _ripening: Dictionary[int, Dictionary] = {}
 var _pending: Dictionary[int, Dictionary] = {}
 var _meshes := PropMeshes.new()
 var _rock_shape: ConvexPolygonShape3D
@@ -246,7 +248,8 @@ func _add_resource(parent: Node3D, entry: Dictionary) -> void:
 		prop.amount = roundi(lerpf(4.0, 16.0, size_factor))
 		prop.standing = _visual(_tree_mesh(entry))
 		prop.standing.name = "StandingTree"
-		prop.grow_fruit(entry.fruit)
+		prop.grow_fruit(entry.fruit, int(entry.get("picked", 0)))
+		prop.crop_changed.connect(_record_crop.bind(entry))
 		prop.fruit_dropped.connect(_drop_fruit)
 		prop.standing.visible = remaining > 0
 		prop.add_child(prop.standing)
@@ -258,6 +261,10 @@ func _add_resource(parent: Node3D, entry: Dictionary) -> void:
 		trunk.radius = 0.23 if palm else 0.33
 		trunk.height = 3.4 if palm else 2.35
 		collider.position = Vector3(0.093, trunk.height * 0.5, 0.025)
+		if entry.fruit == "banana":
+			# Fit the narrow stalk so it doesn't cover the bunches.
+			trunk.radius = 0.16
+			collider.position.x = 0.0
 		collider.shape = trunk
 		collider.disabled = remaining == 0
 	elif is_rock:
@@ -286,6 +293,8 @@ func _add_resource(parent: Node3D, entry: Dictionary) -> void:
 func _tree_mesh(entry: Dictionary) -> Mesh:
 	if entry.fruit == "banana":
 		return _meshes.banana
+	if entry.fruit == "apple":
+		return _meshes.apple
 	return _meshes.palm if entry.palm else _meshes.coastal_tree
 
 
@@ -302,9 +311,22 @@ func _drop_fruit(item: String, start: Vector3, base: Vector3, index: int) -> voi
 	FruitPickup.new().drop(_drops, item, start, landing)
 
 
+func _record_crop(mask: int, entry: Dictionary) -> void:
+	entry.picked = mask
+	entry.ripens_at = _clock + RIPEN_SECONDS
+	_ripening[entry.id] = entry
+
+
+func _clear_crop(entry: Dictionary) -> void:
+	entry.erase("picked")
+	entry.erase("ripens_at")
+	_ripening.erase(entry.id)
+
+
 func _remember(remaining: int, entry: Dictionary) -> void:
 	_remaining_by_id[entry.id] = remaining
 	if remaining == 0:
+		_clear_crop(entry)
 		entry.due = _clock + (3.0 if entry.get("planted", false) else RENEW_SECONDS[entry.kind])
 		_pending[entry.id] = entry
 
@@ -313,7 +335,17 @@ func _remember(remaining: int, entry: Dictionary) -> void:
 func advance(delta: float, chunks: Dictionary) -> void:
 	var prior := floori(_clock)
 	_clock += delta
-	if _pending.is_empty() or prior == floori(_clock):
+	if prior == floori(_clock):
+		return
+	for id: int in _ripening.keys():
+		var entry := _ripening[id]
+		if _clock >= entry.ripens_at:
+			_clear_crop(entry)
+			if chunks.has(entry.key):
+				var tree := chunks[entry.key].get_node_or_null("IslandPopulation/Tree_%d" % id) as IslandResource
+				if tree:
+					tree.ripen()
+	if _pending.is_empty():
 		return
 	var budget := 8
 	for id: int in _pending.keys():
@@ -394,6 +426,7 @@ func _relocate(entry: Dictionary, chunks: Dictionary) -> bool:
 			_layout[entry.key].erase(entry)
 			entry.key = key
 			_layout.get_or_add(key, []).append(entry)
+		entry.moved = true
 		entry.position = chunks[key].to_local(point)
 		entry.yaw = rng.randf() * TAU
 		return true
@@ -450,6 +483,70 @@ func plant(fruit: String, point: Vector3, key: Vector2i, chunks: Dictionary) -> 
 	_pending[entry.id] = entry
 	_add_sapling(props, entry)
 	return true
+
+
+# The seed recreates the original forest. Keep only changes, including
+# entries on distant islands whose scene nodes no longer exist.
+func snapshot() -> Dictionary:
+	var changes := []
+	for entries: Array in _layout.values():
+		for entry: Dictionary in entries:
+			var id: int = entry.id
+			if not (_remaining_by_id.has(id) or entry.has("picked") or entry.has("moved") or entry.has("planted")):
+				continue
+			var point: Vector3 = entry.position
+			var change := {"id": id, "chunk": [entry.key.x, entry.key.y], "pos": [point.x, point.y, point.z], "yaw": entry.yaw}
+			if entry.has("planted"):
+				change.planted = entry.fruit
+			if _remaining_by_id.has(id):
+				change.hits = _remaining_by_id[id]
+			for field in ["matures_at", "due", "picked", "ripens_at", "moved"]:
+				if entry.has(field):
+					change[field] = entry[field]
+			changes.append(change)
+	var fruit := []
+	for drop: FruitPickup in _drops.get_children():
+		if not drop.is_queued_for_deletion():
+			fruit.append(drop.snapshot())
+	return {"clock": _clock, "next_id": _next_id, "changes": changes, "fallen": fruit}
+
+
+func restore(data: Dictionary) -> void:
+	_clock = data.clock
+	_next_id = maxi(_next_id, int(data.next_id))
+	var wild := {}
+	for entries: Array in _layout.values():
+		for entry: Dictionary in entries:
+			if entry.kind != Prop.GRASS:
+				wild[entry.id] = entry
+	for change: Dictionary in data.changes:
+		var id := int(change.id)
+		var key := Vector2i(change.chunk[0], change.chunk[1])
+		var entry: Dictionary
+		if change.has("planted"):
+			entry = {"id": id, "kind": Prop.TREE, "size": 1.0, "planted": true,
+				"fruit": change.planted, "palm": change.planted == "coconut"}
+		else:
+			if not wild.has(id):
+				continue
+			entry = wild[id]
+			_layout[entry.key].erase(entry)
+		entry.key = key
+		entry.position = Vector3(change.pos[0], change.pos[1], change.pos[2])
+		entry.yaw = change.yaw
+		_layout.get_or_add(key, []).append(entry)
+		if change.has("hits"):
+			_remaining_by_id[id] = int(change.hits)
+		for field in ["matures_at", "due", "picked", "ripens_at", "moved"]:
+			if change.has(field):
+				entry[field] = change[field]
+		if entry.has("due"):
+			_pending[id] = entry
+		if entry.has("ripens_at"):
+			_ripening[id] = entry
+	for record: Dictionary in data.fallen:
+		var point := Vector3(record.pos[0], record.pos[1], record.pos[2])
+		FruitPickup.new().drop(_drops, record.item, point, point, record.lifetime)
 
 
 func _get_props(key: Vector2i, chunk: Node3D) -> Node3D:

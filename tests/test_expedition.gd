@@ -47,12 +47,12 @@ func _run() -> void:
 		arches += 1
 	_check(arches == 6, "quatro cavernas e dois arcos")
 	var box := Chest.instantiate() as StaticBody3D
-	box.position = Vector3(0, 0.2, 1.0)
+	box.position = Vector3(0, 0.2, 0.82)
 	_check(raft.is_valid_structure_placement(box.position), "baú na popa")
 	raft.placed_structures.add_child(box)
 	var spawn: Vector3 = raft.to_local(raft.get_spawn_position())
-	_check(absf(spawn.x) > 0.85 or absf(spawn.z - 1.0) > 0.72, "renascimento fora do baú")
-	var blocked := Vector3(0.0, -1.1, 2.75)
+	_check(absf(spawn.x) > 0.85 or absf(spawn.z - box.position.z) > 0.72, "renascimento fora do baú")
+	var blocked := Vector3(0.0, -1.1, raft.TILE_SIZE + 0.45)
 	var route: PackedVector3Array = raft.get_boarding_route(raft.to_global(blocked), -raft.global_basis.z, 0.0)
 	_check(route.is_empty(), "rota de subida não termina dentro do baú")
 	player.take_damage(1000.0, "Teste")

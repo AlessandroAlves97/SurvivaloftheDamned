@@ -1,22 +1,34 @@
 extends CharacterBody3D
 
+const ControlBindings := preload("res://scripts/player/control_bindings.gd")
+const OptionsMenu := preload("res://scripts/ui/options_menu.gd")
 const STORAGE_CHEST_SCENE := preload("res://scenes/structures/storage_chest.tscn")
 const SurvivalOverlay := preload("res://scripts/ui/survival_overlay.gd")
 const NavigationInstruments := preload("res://scripts/items/navigation_instruments.gd")
 const StatusBars := preload("res://scripts/ui/status_bars.gd")
 const BubbleParticles := preload("res://scripts/effects/bubbles.gd")
 const DayNightCycle := preload("res://scripts/world/day_night_cycle.gd")
+const FruitTarget := preload("res://scripts/world/hanging_fruit.gd")
 const GreatWhiteShark := preload("res://scripts/creatures/great_white_shark.gd")
-const FruitModels := preload("res://scripts/items/fruit_models.gd")
+const Art := preload("res://scripts/items/nautical_art.gd")
+const Preview := preload("res://scripts/structures/placement_preview.gd")
+const SUPPLIES := {
+	"stone": &"Pebble", "fiber": &"Bundle", "apple_seed": &"AppleSeed",
+	"banana_seed": &"BananaSeed", "coconut_seed": &"CoconutSeed",
+}
 const FishModels := preload("res://scripts/creatures/fish_models.gd")
 const FishingKit := preload("res://scripts/items/fishing_kit.gd")
 const LineFishing := preload("res://scripts/player/line_fishing.gd")
 const Catalog := preload("res://scripts/items/item_catalog.gd")
+const SeaChart := preload("res://scripts/ui/sea_chart.gd")
 const InventoryMenu := preload("res://scripts/ui/inventory_menu.gd")
 const ChestMenu := preload("res://scripts/ui/chest_menu.gd")
 const ShipwreckRaft := preload("res://scripts/structures/shipwreck_raft.gd")
 const RaftMast := preload("res://scripts/structures/raft_mast.gd")
 const PaddleMotion := preload("res://scripts/player/paddle_motion.gd")
+const StrideMotion := preload("res://scripts/player/stride_motion.gd")
+const MealMotion := preload("res://scripts/player/meal_motion.gd")
+const PlayerStance := preload("res://scripts/player/player_stance.gd")
 const FirstPersonArms := preload("res://scripts/player/first_person_arms.gd")
 const StorageChest := preload("res://scripts/structures/storage_chest.gd")
 const RaftBed := preload("res://scripts/structures/raft_bed.gd")
@@ -30,6 +42,7 @@ const WATER_THIRST_RESTORE: float = 40.0
 const WATER_SEA_DAMAGE: float = 5.0
 const HOTBAR_SIZE: int = 6
 const BOARDING_SECONDS: float = 0.90
+const PUNCH_TIMING := Vector3(0.51, 0.13, 0.22)
 const TOOL_REACH := 3.1
 # Total duration, end of the windup, and moment of contact, in seconds.
 const TOOL_SWINGS: Dictionary[String, Vector3] = {"axe": Vector3(0.57, 0.17, 0.29), "pickaxe": Vector3(0.70, 0.22, 0.35)}
@@ -37,7 +50,7 @@ const WEAPON_SWINGS: Dictionary[String, Vector3] = {
 	"dagger": Vector3(0.46, 0.14, 0.21), "spear": Vector3(0.62, 0.20, 0.31), "spear_throw": Vector3(0.72, 0.25, 0.37),
 }
 const PLACEABLE_SIZES: Dictionary[String, Vector3] = {
-	"chest": Vector3(0.96, 0.56, 0.68), "bed": Vector3(0.96, 0.42, 1.90), "campfire": Vector3(0.90, 0.40, 0.90),
+	"chest": Vector3(0.96, 0.56, 0.68), "bed": Vector3(0.96, 0.34, 1.90), "campfire": Vector3(0.90, 0.40, 0.90),
 	"deck_tile": Vector3(ShipwreckRaft.TILE_SIZE, 0.17, ShipwreckRaft.TILE_SIZE),
 }
 const FIRE_STRIKE_INTERVAL := 0.43
@@ -101,6 +114,11 @@ var inventory: Dictionary = {}
 var hotbar: Array[String] = ["", "", "", "", "", ""]
 var selected_hotbar_slot: int = 0
 var _pending_seed := ""
+var controls := ControlBindings.new()
+var _sprint_latched := false
+var _sprint_device_down := false
+var _stride := StrideMotion.new()
+var _meal := MealMotion.new()
 var _held_fruit := MeshInstance3D.new()
 var held_fish: Node3D = null
 var _fishing := LineFishing.new()
@@ -110,6 +128,7 @@ var _bottle: Node3D
 
 var _walk_bob_cycle: float = 0.0
 var _swim_stroke_cycle: float = 0.0
+var _pause_phase := 0.0
 var _idle_cycle: float = 0.0
 var _equip_dip: float = 0.0
 var _swinging_tool: String = ""
@@ -128,7 +147,7 @@ var _left_spark_stone: MeshInstance3D
 var _right_spark_stone: MeshInstance3D
 var _rest_fade: ColorRect
 var _held_weapons: Dictionary[String, Node3D] = {}
-var _cooked_fish_material := SurvivalMeshes.material(Color("bb8050"))
+var _cooked_fish_material := FishModels.cooking_skin(1.0)
 
 var is_swimming: bool = false
 var is_head_underwater: bool = false
@@ -150,9 +169,11 @@ var _poison_timer: float = 0.0
 var _urchin_check_timer: float = 0.0
 
 @onready var head: Node3D = $Head
+@onready var stance := PlayerStance.new(self, $CollisionShape3D, head)
 @onready var camera: Camera3D = $Head/Camera3D
 @onready var interaction_ray: RayCast3D = $Head/Camera3D/InteractionRay
-@onready var shark_attack_ray: RayCast3D = $Head/Camera3D/SharkAttackRay
+@onready var fruit_ray: RayCast3D = $Head/Camera3D/FruitRay
+@onready var punch_ray: RayCast3D = $Head/Camera3D/PunchRay
 @onready var bubbles: BubbleParticles = $Head/Camera3D/Bubbles
 @onready var day_night := get_node_or_null("../DayNightCycle") as DayNightCycle
 @onready var first_person_rig: FirstPersonArms = $Head/Camera3D/FirstPersonRig
@@ -167,7 +188,7 @@ var _urchin_check_timer: float = 0.0
 @onready var held_pickaxe: Node3D = $Head/Camera3D/FirstPersonRig/RightArm/RightHand/HeldPickaxe
 @onready var paddle_holder: PaddleMotion = $Head/Camera3D/PaddleHolder
 @onready var raft := get_tree().get_first_node_in_group("raft") as ShipwreckRaft
-@onready var placement_preview: MeshInstance3D = $PlacementPreview
+@onready var placement_preview: Preview = $PlacementPreview
 
 @onready var hud: SurvivalOverlay = $HUD
 @onready var underwater_overlay: ColorRect = $HUD/UnderwaterOverlay
@@ -177,13 +198,14 @@ var _urchin_check_timer: float = 0.0
 @onready var mode_label: Label = $HUD/MarginContainer/VBoxContainer/ModeLabel
 @onready var hotbar_slots_container: HBoxContainer = $HUD/HotBarPanel/Margin/SlotsContainer
 
+@onready var sea_chart: SeaChart = $HUD/SeaChart
 @onready var inventory_menu: InventoryMenu = $HUD/InventoryMenu
 
 @onready var chest_menu: ChestMenu = $HUD/ChestMenu
 
 @onready var pause_menu: PanelContainer = $HUD/PauseMenu
 @onready var pause_main_buttons: VBoxContainer = $HUD/PauseMenu/Margin/MainButtons
-@onready var pause_options_box: VBoxContainer = $HUD/PauseMenu/Margin/OptionsBox
+@onready var pause_options_box: OptionsMenu = $HUD/PauseMenu/Margin/OptionsBox
 @onready var resume_btn: Button = $HUD/PauseMenu/Margin/MainButtons/ResumeBtn
 @onready var options_btn: Button = $HUD/PauseMenu/Margin/MainButtons/OptionsBtn
 @onready var quit_btn: Button = $HUD/PauseMenu/Margin/MainButtons/QuitBtn
@@ -204,25 +226,27 @@ func _ready() -> void:
 	add_child(_fishing)
 	_fishing.message.connect(_show_feedback)
 	_fishing.caught.connect(_on_fish_caught)
-	shark_attack_ray.add_exception(self)
-	_ensure_input_actions()
+	punch_ray.add_exception(self)
+	fruit_ray.add_exception(self)
+	controls.load_settings()
+	pause_options_box.setup(controls)
+	controls.changed.connect(_on_controls_changed)
 	_build_held_fish_model()
 	_build_survival_view_items()
 	inventory_menu.setup_hotbar(hotbar_slots_container, HOTBAR_SIZE)
 	_connect_ui_signals()
+	_on_controls_changed()
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-	_refresh_items()
 
 
 func _build_held_fish_model() -> void:
 	held_fish = FishModels.catch_model()
 	held_fish.name = "HeldFish"
 	held_fish.hide()
-	held_fish.scale = Vector3.ONE * 0.46
-	held_fish.position = Vector3(-0.02, 0.04, -0.065)
-	held_fish.rotation_degrees = Vector3(18.0, 28.0, -12.0)
+	held_fish.position = Vector3(0.015, -0.05, -0.071)
+	held_fish.basis = (Basis(Vector3.BACK, deg_to_rad(-119)) * Basis(Vector3.UP, deg_to_rad(50))).scaled(Vector3.ONE * 0.34)
 	right_hand.add_child(held_fish)
-	_held_fruit.position = Vector3(-0.02, 0.043, -0.067)
+	_held_fruit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_held_fruit.hide()
 	right_hand.add_child(_held_fruit)
 
@@ -295,14 +319,87 @@ func _connect_ui_signals() -> void:
 	chest_menu.transfer_requested.connect(_transfer_chest_item)
 	chest_menu.close_requested.connect(_close_all_submenus)
 	chest_menu.visibility_changed.connect(_update_hud)
-	chest_menu.visibility_changed.connect(func(): $HUD/HotBarPanel.visible = not chest_menu.visible)
+	sea_chart.visibility_changed.connect(_update_hud)
+
+
+func _on_controls_changed() -> void:
+	_cancel_sprint()
+	inventory_menu.update_shortcuts(controls)
+	sea_chart.update_shortcuts(controls)
+	hud.update_shortcuts(controls)
+	_refresh_items()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_cancel_sprint()
+
+
+func _cancel_sprint() -> void:
+	_sprint_latched = false
+	_sprint_device_down = false
+	if InputMap.has_action("sprint"):
+		Input.action_release("sprint")
+
+
+func _sprinting() -> bool:
+	if _is_any_menu_open() or is_boarding or _at_helm or stance.amount > 0.0:
+		return false
+	if controls.toggle_sprint:
+		return _sprint_latched
+	# Check the device as well as the action in case a modifier release was lost.
+	if _sprint_device_down:
+		var code: int = controls.keys.sprint[0]
+		var down := Input.is_physical_key_pressed(code as Key) if code > 0 else Input.is_mouse_button_pressed(-code as MouseButton)
+		if not down:
+			_cancel_sprint()
+	return Input.is_action_pressed("sprint")
 
 
 func _input(event: InputEvent) -> void:
-	# O Tab precisa chegar aqui antes da navegação de foco dos botões.
-	if get_tree().paused or is_dead or is_boarding or _at_helm or not event.is_pressed():
+	if event.is_action("sprint"):
+		if get_tree().paused or _is_any_menu_open() or is_boarding or _at_helm:
+			_cancel_sprint()
+		elif event.is_action_pressed("sprint"):
+			if controls.toggle_sprint:
+				_sprint_latched = not _sprint_latched
+			else:
+				_sprint_device_down = event is InputEventKey or event is InputEventMouseButton
+		elif event.is_action_released("sprint") and not controls.toggle_sprint:
+			_cancel_sprint()
 		return
-	if event.is_action("toggle_inventory", true):
+
+	# O Tab precisa chegar aqui antes da navegação de foco dos botões.
+	if get_tree().paused or is_dead or is_boarding or not _meal.item.is_empty() or not event.is_pressed():
+		return
+	if event.is_action_pressed("ui_cancel") and (inventory_menu.visible or chest_menu.visible or sea_chart.visible):
+		get_viewport().set_input_as_handled()
+		_close_all_submenus()
+		return
+	# The map and inventory own their normal pointer buttons while open.
+	if event is InputEventMouseButton and _is_any_menu_open() and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+		return
+	if event.is_action("toggle_map"):
+		get_viewport().set_input_as_handled()
+		if event.is_echo():
+			return
+		if sea_chart.visible:
+			_close_all_submenus()
+		elif not _is_any_menu_open() and not _igniting_fire:
+			if _at_helm:
+				raft.helm.set_turn(0.0)
+			_cancel_sprint()
+			sea_chart.open()
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		return
+	if sea_chart.visible:
+		if event.is_action_pressed("jump"):
+			sea_chart.recenter()
+			get_viewport().set_input_as_handled()
+		return
+	if _at_helm:
+		return
+	if event.is_action("toggle_inventory"):
 		get_viewport().set_input_as_handled()
 		if event.is_echo():
 			return
@@ -313,7 +410,7 @@ func _input(event: InputEvent) -> void:
 		return
 
 	for index in range(HOTBAR_SIZE):
-		if event.is_action("hotbar_%d" % (index + 1), true):
+		if event.is_action("hotbar_%d" % (index + 1)):
 			get_viewport().set_input_as_handled()
 			if not event.is_echo():
 				_on_hotbar_slot_pressed(index)
@@ -322,8 +419,8 @@ func _input(event: InputEvent) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") and not is_dead:
-		if inventory_menu.visible or chest_menu.visible:
-			_close_all_submenus()
+		if pause_options_box.is_visible_in_tree():
+			_close_options()
 		elif pause_menu.visible:
 			_resume_game()
 		else:
@@ -346,7 +443,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.is_action_pressed("interact"):
 			_leave_helm()
 		return
-	if _igniting_fire and not event is InputEventMouseMotion:
+	if (_igniting_fire or not _meal.item.is_empty()) and not event is InputEventMouseMotion:
 		return
 
 	if event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
@@ -357,9 +454,17 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("interact"):
 		if not is_instance_valid(_current_interactable) or _current_interactable.is_queued_for_deletion():
 			return
+		if _current_interactable is FruitTarget:
+			fruit_ray.force_raycast_update()
+			if _aimed_fruit() == _current_interactable:
+				_current_interactable.interact(self)
+			return
 		if raft and raft.helm.installed and _current_interactable == raft.helm and _can_use_helm():
 			_at_helm = true
 			velocity = Vector3.ZERO
+			global_position = raft.helm.to_global(raft.helm.PILOT_OFFSET)
+			global_rotation.y = raft.global_rotation.y
+			head.rotation.x = -0.31
 		elif _current_interactable.has_method("interact"):
 			_current_interactable.interact(self)
 
@@ -378,60 +483,72 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif eq.is_empty() and is_head_underwater:
 			_drink_seawater()
 
-	elif event is InputEventMouseButton and event.pressed:
-		if Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED:
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-		elif event.button_index == MOUSE_BUTTON_LEFT:
-			var eq: String = _get_equipped_item()
-			if PLACEABLE_SIZES.has(eq):
-				_try_place_equipped_item(eq)
-			elif eq == "helm":
-				_try_install_equipped_helm()
-			elif Catalog.SEEDS.has(eq):
-				_pending_seed = eq
-			elif Catalog.FRUITS.has(eq) or eq == "fish" or eq == "cooked_fish":
-				_consume_food(eq)
-			elif (TOOL_SWINGS.has(eq) and not is_swimming) or WEAPON_SWINGS.has(eq):
-				_start_swing(eq)
-			elif eq.is_empty():
-				shark_attack_ray.force_raycast_update()
-				var shark := _get_aimed_shark()
-				if shark:
-					shark.trigger_player_hunt()
-					_equip_dip = 1.0
-					_show_feedback("Você provocou um tubarão!")
-		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			if _get_equipped_item() == "spear":
-				_start_swing("spear_throw")
-			else:
-				_consume_food(_get_equipped_item())
+	elif event is InputEventMouseButton and event.pressed and Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED:
+		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	elif event.is_action_pressed("primary"):
+		var eq: String = _get_equipped_item()
+		if PLACEABLE_SIZES.has(eq):
+			_try_place_equipped_item(eq)
+		elif eq == "helm":
+			_try_install_equipped_helm()
+		elif Catalog.SEEDS.has(eq):
+			_pending_seed = eq
+		elif Catalog.FRUITS.has(eq) or eq == "fish" or eq == "cooked_fish":
+			_consume_food(eq)
+		elif (TOOL_SWINGS.has(eq) and not is_swimming) or WEAPON_SWINGS.has(eq):
+			_start_swing(eq)
+		elif eq.is_empty():
+			_start_swing("punch")
+	elif event.is_action_pressed("secondary"):
+		if _get_equipped_item() == "spear":
+			_start_swing("spear_throw")
+		else:
+			_consume_food(_get_equipped_item())
 
 
 func _process(delta: float) -> void:
+	if get_tree().paused:
+		# Offset the whole view model together, keeping held objects attached.
+		_pause_phase = wrapf(_pause_phase + delta * 2.0, 0.0, TAU * 2.0)
+		var breath := Vector3(0.003 * sin(_pause_phase * 0.5), 0.006 * sin(_pause_phase), 0.0)
+		_set_pause_sway(breath)
+		return
 	if _feedback_timer > 0.0:
 		_feedback_timer -= delta
 		if _feedback_timer <= 0.0 and feedback_label:
 			feedback_label.text = ""
 
-	if get_tree().paused or is_dead:
+	if is_dead:
 		return
 
+	$HUD/HotBarPanel.modulate.a = 1.0 - smoothstep(0.05, 0.6, _meal.lift())
 	_update_placement_preview()
 	_update_interaction_target()
 	_animate_first_person_hands(delta)
+
+
+func _set_pause_sway(offset: Vector3) -> void:
+	if paddle_holder.visible:
+		paddle_holder.position += offset - first_person_rig.position
+	first_person_rig.position = offset
 
 
 func _physics_process(delta: float) -> void:
 	if get_tree().paused or is_dead:
 		return
 
+	var wants_crouch := stance.amount > 0.0 if _is_any_menu_open() else Input.is_action_pressed("crouch")
 	_update_water_state()
+	stance.advance(delta, wants_crouch and not (is_swimming or is_boarding or _at_helm))
+	var bite := _meal.advance(delta)
+	if not bite.is_empty():
+		_finish_bite(bite)
 	var equipped: String = _get_equipped_item()
 	if not _pending_seed.is_empty():
 		if equipped == _pending_seed and not (is_boarding or _at_helm or _igniting_fire or _is_any_menu_open()):
 			_plant(equipped)
 		_pending_seed = ""
-	if equipped != "fishing_rod" or is_head_underwater or is_boarding or _at_helm or _igniting_fire or _is_any_menu_open():
+	if not _meal.item.is_empty() or equipped != "fishing_rod" or is_head_underwater or is_boarding or _at_helm or _igniting_fire or _is_any_menu_open():
 		_fishing.cancel()
 	else:
 		_fishing.advance(delta, camera, self, _rod, day_night and day_night.is_night)
@@ -443,8 +560,6 @@ func _physics_process(delta: float) -> void:
 		_process_survival(delta)
 		return
 
-	if _at_helm and not _can_use_helm():
-		_leave_helm()
 	var can_control: bool = not _is_any_menu_open() and not _at_helm
 	var input_dir: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_backward") if can_control else Vector2.ZERO
 	if is_swimming:
@@ -453,8 +568,11 @@ func _physics_process(delta: float) -> void:
 		_process_surface_movement(delta, input_dir, can_control)
 
 	move_and_slide()
+	# Floor contact is available only after the first slide in a loaded voyage.
+	if _at_helm and not _can_use_helm():
+		_leave_helm()
 	_process_raft_controls(equipped, delta)
-	if not input_dir.is_zero_approx():
+	if not input_dir.is_zero_approx() and _meal.item.is_empty():
 		_try_auto_board(input_dir)
 	_process_survival(delta)
 
@@ -470,16 +588,19 @@ func _process_surface_movement(delta: float, input_dir: Vector2, can_control: bo
 	if not is_on_floor():
 		velocity.y -= gravity * delta
 
-	if can_control and Input.is_action_just_pressed("jump") and is_on_floor():
+	if can_control and Input.is_action_just_pressed("jump") and is_on_floor() and stance.amount == 0.0:
 		velocity.y = jump_velocity
 
 	var direction: Vector3 = (transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)).normalized()
 
-	var target_speed: float = sprint_speed if Input.is_action_pressed("sprint") else walk_speed
+	var target_speed: float = sprint_speed if _sprinting() else walk_speed
+	target_speed = lerpf(target_speed, walk_speed * 0.46, stance.amount)
 
 	if direction != Vector3.ZERO:
-		velocity.x = lerpf(velocity.x, direction.x * target_speed, surface_acceleration * delta)
-		velocity.z = lerpf(velocity.z, direction.z * target_speed, surface_acceleration * delta)
+		var braking := velocity.dot(direction) > target_speed
+		var blend := minf(1.0, surface_acceleration * delta * (1.6 if braking else 1.0))
+		velocity.x = lerpf(velocity.x, direction.x * target_speed, blend)
+		velocity.z = lerpf(velocity.z, direction.z * target_speed, blend)
 	else:
 		velocity.x = lerpf(velocity.x, 0.0, surface_friction * delta)
 		velocity.z = lerpf(velocity.z, 0.0, surface_friction * delta)
@@ -495,10 +616,12 @@ func _process_swimming(delta: float, input_dir: Vector2, can_control: bool) -> v
 		wish_dir.y -= 1.0
 
 	wish_dir = wish_dir.normalized()
-	var current_swim_speed: float = fast_swim_speed if Input.is_action_pressed("sprint") else swim_speed
+	var current_swim_speed: float = fast_swim_speed if _sprinting() else swim_speed
 
 	if wish_dir != Vector3.ZERO:
-		velocity = velocity.lerp(wish_dir * current_swim_speed, swim_acceleration * delta)
+		var braking := velocity.dot(wish_dir) > current_swim_speed
+		var blend := minf(1.0, swim_acceleration * delta * (1.8 if braking else 1.0))
+		velocity = velocity.lerp(wish_dir * current_swim_speed, blend)
 	else:
 		velocity = velocity.lerp(Vector3(0.0, -0.15, 0.0), water_drag * delta)
 
@@ -518,10 +641,10 @@ func _process_raft_controls(equipped: String, delta: float) -> void:
 		return
 
 	var direction: float = 0.0
-	if equipped == "paddle" and not Input.is_action_pressed("check_watch"):
-		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+	if equipped == "paddle" and _meal.item.is_empty() and not Input.is_action_pressed("check_watch"):
+		if Input.is_action_pressed("primary"):
 			direction = 1.0
-		elif Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		elif Input.is_action_pressed("secondary"):
 			direction = -1.0
 	var edge: Vector3 = raft.get_rowing_edge(self) if direction != 0.0 else Vector3.ZERO
 	var distance: float = raft.get_distance_to_edge(global_position, edge) if not edge.is_zero_approx() else 0.0
@@ -580,14 +703,17 @@ func _can_use_helm() -> bool:
 	if not raft or not raft.is_player_on_deck(self):
 		return false
 	var offset: Vector3 = raft.to_local(global_position) - raft.helm.position
-	return offset.z <= -0.50 and Vector2(offset.x, offset.z).length() <= 1.65
+	return offset.z >= 0.60 and offset.z <= 1.55 and absf(offset.x) <= 0.56
 
 
 func _aiming_at_helm_mount() -> bool:
-	if not _can_use_helm() or raft.helm.installed:
+	if not raft or raft.helm.installed or not raft.is_player_on_deck(self):
 		return false
-	var mount: Vector3 = raft.helm.to_global(Vector3(0.0, 0.82, -0.14))
-	return -camera.global_basis.z.dot(camera.global_position.direction_to(mount)) >= 0.68
+	var mount: Vector3 = raft.helm.global_position
+	var offset := (global_position - mount) * Vector3(1, 0, 1)
+	if offset.length_squared() < 0.70 * 0.70 or offset.length_squared() > 2.1 * 2.1:
+		return false
+	return -camera.global_basis.z.dot(camera.global_position.direction_to(mount)) >= 0.90
 
 
 func _leave_helm() -> void:
@@ -598,7 +724,7 @@ func _leave_helm() -> void:
 
 
 func is_item_holdable(item_id: String) -> bool:
-	return Catalog.FRUITS.has(item_id) or bool(ITEM_HOLDABLE.get(item_id, false))
+	return Catalog.FRUITS.has(item_id) or SUPPLIES.has(item_id) or bool(ITEM_HOLDABLE.get(item_id, false))
 
 
 func _start_swing(action: String) -> void:
@@ -610,18 +736,25 @@ func _start_swing(action: String) -> void:
 func _advance_tool_swing(delta: float) -> void:
 	if _swinging_tool.is_empty():
 		return
+	var punching := _swinging_tool == "punch"
 	var weapon_action: bool = WEAPON_SWINGS.has(_swinging_tool)
 	var expected: String = "spear" if _swinging_tool == "spear_throw" else _swinging_tool
+	if punching:
+		expected = ""
 	var equipped: String = _get_equipped_item()
 	var finishing_throw: bool = _spear_was_released() and equipped.is_empty()
-	if (is_swimming and not weapon_action) or is_boarding or _at_helm or _is_any_menu_open() or (equipped != expected and not finishing_throw):
+	if (is_swimming and not weapon_action and not punching) or is_boarding or _at_helm or _is_any_menu_open() or (equipped != expected and not finishing_throw):
 		_swinging_tool = ""
 		return
-	var timing: Vector3 = WEAPON_SWINGS[_swinging_tool] if weapon_action else TOOL_SWINGS[_swinging_tool]
+	var timing := PUNCH_TIMING
+	if not punching:
+		timing = WEAPON_SWINGS[_swinging_tool] if weapon_action else TOOL_SWINGS[_swinging_tool]
 	var previous: float = _tool_swing_elapsed
 	_tool_swing_elapsed += delta
 	if previous < timing.z and _tool_swing_elapsed >= timing.z:
-		if _swinging_tool == "spear_throw":
+		if punching:
+			_punch_contact()
+		elif _swinging_tool == "spear_throw":
 			_throw_spear()
 		elif weapon_action:
 			var stats: Vector2 = SurvivalCombat.MELEE[_swinging_tool]
@@ -638,6 +771,26 @@ func _advance_tool_swing(delta: float) -> void:
 		_swinging_tool = ""
 
 
+func _punch_contact() -> void:
+	punch_ray.force_raycast_update()
+	var hit := punch_ray.get_collider() as Node
+	if not is_instance_valid(hit) or hit.is_queued_for_deletion():
+		return
+	var target := hit.get_parent() if hit is Area3D else hit
+	if target.has_method("receive_weapon_hit"):
+		target.receive_weapon_hit(8.0, self)
+		return
+	var percent := 0
+	if hit.has_method("punch_penalty"):
+		percent = hit.punch_penalty()
+	elif hit.is_in_group("floating_wood") or hit.is_in_group("hard_wood") or hit is StorageChest:
+		percent = 2
+	elif raft and (hit == raft or raft.is_ancestor_of(hit)):
+		percent = 2
+	if percent > 0:
+		take_damage(max_health * percent / 100.0, "Mão machucada")
+
+
 func _spear_was_released() -> bool:
 	return _swinging_tool == "spear_throw" and _tool_swing_elapsed >= WEAPON_SWINGS["spear_throw"].z
 
@@ -650,9 +803,8 @@ func _throw_spear() -> void:
 
 
 func collect_spear(previous_slot: int) -> void:
-	_add_item("spear", 1)
-	if hotbar.find("spear") < 0 and hotbar[previous_slot].is_empty():
-		_assign_hotbar_item("spear", previous_slot)
+	_credit_pickup("spear", 1, previous_slot)
+	_refresh_items()
 	_show_feedback("Lança recolhida.")
 
 
@@ -739,6 +891,8 @@ func _get_tool_target(tool: String) -> Node:
 
 func _animate_first_person_hands(delta: float) -> void:
 	var equipped: String = "" if is_boarding or _igniting_fire else _get_equipped_item()
+	if not _meal.item.is_empty():
+		equipped = _meal.item
 	if _at_helm and equipped != "compass":
 		equipped = ""
 	if day_night:
@@ -774,9 +928,17 @@ func _animate_first_person_hands(delta: float) -> void:
 
 	var horiz_speed: float = Vector2(velocity.x, velocity.z).length()
 	var total_speed: float = velocity.length()
+	var fast := _sprinting()
+	var moving := Input.get_vector("move_left", "move_right", "move_forward", "move_backward").length_squared() > 0.0
+	if is_swimming:
+		moving = moving or Input.is_action_pressed("jump") or Input.is_action_pressed("crouch")
+	else:
+		moving = moving and is_on_floor()
+	var ratio := total_speed / fast_swim_speed if is_swimming else horiz_speed / sprint_speed
+	_stride.advance(delta, is_swimming, fast and moving, ratio)
 
 	# Atualiza visibilidade dos itens leves seguráveis nas mãos
-	var reading_watch := Input.is_action_pressed("check_watch") and not _is_any_menu_open() and not _igniting_fire
+	var reading_watch := _meal.item.is_empty() and _swinging_tool != "punch" and Input.is_action_pressed("check_watch") and not _is_any_menu_open() and not _igniting_fire
 	var show_paddle: bool = active_hand_item == "paddle" and not is_swimming and not reading_watch
 	var show_wood: bool = (active_hand_item == "wood")
 	var show_fish: bool = active_hand_item == "fish" or active_hand_item == "cooked_fish"
@@ -792,10 +954,18 @@ func _animate_first_person_hands(delta: float) -> void:
 			# ficando claramente visível na tela em uma pegada humana natural
 			held_wood.position = Vector3(-0.025, 0.045, -0.055)
 			held_wood.rotation_degrees = Vector3(46.0, 14.0, 22.0)
-	_held_fruit.visible = Catalog.FRUITS.has(active_hand_item)
+	var food := MealMotion.edible(active_hand_item)
+	_held_fruit.visible = not _meal.bitten() and (Catalog.FRUITS.has(active_hand_item) or SUPPLIES.has(active_hand_item))
 	if _held_fruit.visible and changed_item:
-		_held_fruit.mesh = FruitModels.model(active_hand_item)
-	held_fish.visible = show_fish
+		_held_fruit.material_override = null
+		if food:
+			MealMotion.fit_fruit(_held_fruit, active_hand_item)
+		else:
+			_held_fruit.mesh = Art.mesh(SUPPLIES[active_hand_item])
+			_held_fruit.position = Vector3(0.0, -0.05, -0.067)
+			_held_fruit.rotation_degrees = Vector3(10, -8, -136)
+			_held_fruit.scale = Vector3.ONE * 0.43
+	held_fish.visible = show_fish and not _meal.bitten()
 	if show_fish and changed_item:
 		var food_material: Material = _cooked_fish_material if equipped == "cooked_fish" else null
 		for part: MeshInstance3D in held_fish.get_children():
@@ -807,6 +977,9 @@ func _animate_first_person_hands(delta: float) -> void:
 		return
 	paddle_holder.stow()
 	first_person_rig.reset_sections()
+	if _at_helm and not reading_watch and not _instruments.compass.visible:
+		first_person_rig.grip_wheel(raft.helm.wheel, camera.global_position, raft.global_basis)
+		return
 
 	if not left_arm or not right_arm:
 		return
@@ -841,17 +1014,18 @@ func _animate_first_person_hands(delta: float) -> void:
 			var recovery_tuck: float = maxf(0.0, -sin(p))         # Recolhe os cotovelos por baixo na volta
 			var vertical_wave: float = sin(p - 0.6)               # Desce na puxada, sobe no alcance
 
-			var spread_x: float = 0.15 + sweep_wide * 0.19 - recovery_tuck * 0.03
+			# Folga para os polegares na volta da braçada.
+			var spread_x: float = 0.152 + sweep_wide * 0.18 - recovery_tuck * 0.006
 			var stroke_y: float = -0.23 + vertical_wave * 0.045 - recovery_tuck * 0.035
 			var stroke_z: float = -0.31 - reach_forward * 0.075 + sweep_wide * 0.03
 
 			var arm_pitch: float = 24.0 + reach_forward * 10.0 - sweep_wide * 12.0
-			var arm_yaw_inward: float = 42.0 + reach_forward * 8.0 - sweep_wide * 24.0
+			var arm_yaw_inward: float = 18.0 + reach_forward * 4.0 - sweep_wide * 9.0
 			var arm_roll: float = 18.0 + sweep_wide * 28.0 - recovery_tuck * 14.0
 
 			left_target_pos = Vector3(-spread_x, stroke_y + idle_y, stroke_z)
 			left_target_rot = Vector3(arm_pitch, -arm_yaw_inward, arm_roll)
-			left_hand_rot = Vector3(-8.0 * sweep_wide, -10.0, 18.0 * sweep_wide)
+			left_hand_rot = Vector3(-8.0 * sweep_wide, 7.0, 18.0 * sweep_wide)
 			left_finger_curl = 4.0
 
 			if show_wood or show_fish or _held_fruit.visible:
@@ -863,7 +1037,7 @@ func _animate_first_person_hands(delta: float) -> void:
 			else:
 				right_target_pos = Vector3(spread_x, stroke_y + idle_y, stroke_z)
 				right_target_rot = Vector3(arm_pitch, arm_yaw_inward, -arm_roll)
-				right_hand_rot = Vector3(-8.0 * sweep_wide, 10.0, -18.0 * sweep_wide)
+				right_hand_rot = Vector3(-8.0 * sweep_wide, -7.0, -18.0 * sweep_wide)
 				right_finger_curl = 4.0
 		else:
 			# Boiando parado na água (Treading Water / Sculling suave de sustentação)
@@ -871,8 +1045,8 @@ func _animate_first_person_hands(delta: float) -> void:
 			var scull_c: float = cos(_swim_stroke_cycle)
 
 			left_target_pos = Vector3(-0.24 - scull_s * 0.035, -0.26 + scull_c * 0.012, -0.29)
-			left_target_rot = Vector3(22.0, -44.0 - scull_s * 10.0, 18.0 + scull_c * 14.0)
-			left_hand_rot = Vector3(4.0, -8.0, 16.0 * scull_c)
+			left_target_rot = Vector3(22.0, -34.0 - scull_s * 5.0, 18.0 + scull_c * 14.0)
+			left_hand_rot = Vector3(4.0, 3.0, 16.0 * scull_c)
 			left_finger_curl = -4.0
 
 			if show_wood or show_fish or _held_fruit.visible:
@@ -882,8 +1056,8 @@ func _animate_first_person_hands(delta: float) -> void:
 				right_finger_curl = -42.0
 			else:
 				right_target_pos = Vector3(0.24 + scull_s * 0.035, -0.26 + scull_c * 0.012, -0.29)
-				right_target_rot = Vector3(22.0, 44.0 + scull_s * 10.0, -18.0 - scull_c * 14.0)
-				right_hand_rot = Vector3(4.0, 8.0, -16.0 * scull_c)
+				right_target_rot = Vector3(22.0, 34.0 + scull_s * 5.0, -18.0 - scull_c * 14.0)
+				right_hand_rot = Vector3(4.0, -3.0, -16.0 * scull_c)
 				right_finger_curl = -4.0
 	else:
 		# Balanço de caminhada/corrida na superfície
@@ -902,18 +1076,21 @@ func _animate_first_person_hands(delta: float) -> void:
 			var timing: Vector3 = TOOL_SWINGS[equipped]
 			var windup: float = smoothstep(0.0, timing.y, swing) * (1.0 - smoothstep(timing.y, timing.z, swing))
 			var follow: float = smoothstep(timing.y, timing.z, swing) * (1.0 - smoothstep(timing.z + 0.03, timing.x, swing))
-			var rest := Vector3(0.145, -0.284, -0.40) if show_pickaxe else Vector3(0.195, -0.27, -0.34)
-			right_target_pos = Vector3(
-				rest.x + windup * 0.10 - follow * 0.15,
-				rest.y + idle_y + windup * 0.17 - follow * 0.07,
-				rest.z + windup * 0.09 - follow * 0.16
-			)
-			right_target_rot = Vector3(
-				29.0 + windup * 40.0 - follow * 38.0,
-				41.0 + windup * 9.0 + follow * 22.0,
-				-13.0 - windup * 12.0 - follow * 25.0
-			)
-			right_hand_rot = Vector3(windup * 22.0 - follow * 35.0, 10.0, -10.0)
+			if show_axe:
+				# The grip stays fixed. At the contact frame the local +X edge meets the sight line.
+				var rest := Vector3(0.351, -0.282 + idle_y, -0.366)
+				right_target_pos = rest + Vector3(0.042, 0.096, 0.053) * windup + Vector3(-0.05, 0.13, -0.17) * follow
+				right_target_rot = Vector3(29.0 + windup * 23.0 - follow * 26.0, 41.0, -13.0 - windup * 12.0 + follow * 4.0)
+				right_hand_rot = Vector3(windup * 6.0 - follow * 8.0, 10.0, -10.0)
+			else:
+				var rest := Vector3(0.365, -0.273 + idle_y, -0.431)
+				right_target_pos = rest + Vector3(0.10, 0.17, 0.09) * windup - Vector3(0.15, 0.07, 0.16) * follow
+				right_target_rot = Vector3(
+					29.0 + windup * 40.0 - follow * 38.0,
+					41.0 + windup * 9.0 + follow * 22.0,
+					-13.0 - windup * 12.0 - follow * 25.0
+				)
+				right_hand_rot = Vector3(windup * 22.0 - follow * 35.0, 10.0, -10.0)
 			right_finger_curl = -44.0
 		elif show_wood or show_fish or _held_fruit.visible:
 			# Mão direita traz a tábua de madeira ou o peixe para uma posição visível e ergonômica à frente/direita;
@@ -963,11 +1140,16 @@ func _animate_first_person_hands(delta: float) -> void:
 		right_target_rot = Vector3(19, 26, -22)
 		right_hand_rot = Vector3(-9, -4, -146)
 		right_finger_curl = -25.0
-	elif _rod.visible or _bottle.visible:
-		right_target_pos = Vector3(0.30, -0.28 + idle_y + dip_offset, -0.32)
+	elif _bottle.visible:
+		right_target_pos = Vector3(0.359, -0.17 + idle_y + dip_offset, -0.353)
+		right_target_rot = Vector3(12, 42, -10)
+		right_hand_rot = Vector3(-3, 5, 87)
+		right_finger_curl = -24.0
+	elif _rod.visible:
+		right_target_pos = Vector3(0.33, -0.28 + idle_y + dip_offset, -0.34)
 		right_target_rot = Vector3(22, 22, -6)
 		right_hand_rot = Vector3(-13, -12, -5)
-		right_finger_curl = -48.0
+		right_finger_curl = -43.0
 	elif SurvivalCombat.MELEE.has(equipped) or spear_released:
 		var weapon: String = "spear" if spear_released else equipped
 		var swinging: bool = _swinging_tool == weapon or _swinging_tool == "spear_throw"
@@ -978,10 +1160,71 @@ func _animate_first_person_hands(delta: float) -> void:
 		var follow: float = smoothstep(timing.y, timing.z, time) * (1.0 - smoothstep(timing.z + 0.04, timing.x, time))
 		var throw_windup: float = windup if action == "spear_throw" else 0.0
 		var blade_sweep: float = follow if weapon == "dagger" else 0.0
-		right_target_pos = Vector3(0.23 - blade_sweep * 0.28, -0.29 + idle_y + throw_windup * 0.39, -0.32 + windup * 0.15 - follow * 0.29)
+		right_target_pos = Vector3(0.30 - blade_sweep * 0.28, -0.215 + idle_y + throw_windup * 0.39, -0.32 + windup * 0.15 - follow * 0.29)
 		right_target_rot = Vector3(12.0 + throw_windup * 34.0 - follow * 18.0, 27.0 - windup * 28.0 + blade_sweep * 43.0, -10.0 - blade_sweep * 32.0)
 		right_hand_rot = Vector3(-12.0, -6.0, 6.0)
 		right_finger_curl = -49.0
+
+	if food or SUPPLIES.has(equipped):
+		var lift := _meal.lift()
+		var arc := sin(lift * PI)
+		var bite := smoothstep(0.39, 0.49, _meal.elapsed) * (1.0 - smoothstep(0.49, 0.60, _meal.elapsed))
+		var fruit := Catalog.FRUITS.has(equipped)
+		var carry := Vector3(0.325, -0.242, -0.294) if fruit else Vector3(0.352, -0.221, -0.325)
+		carry.y += idle_y + dip_offset
+		if is_swimming:
+			carry.y += 0.012 * sin(_swim_stroke_cycle)
+		elif is_on_floor():
+			carry += Vector3(0.01 * cos(_walk_bob_cycle), 0.012 * absf(sin(_walk_bob_cycle)), 0.0) * minf(1.0, horiz_speed / walk_speed)
+		right_target_pos = carry.lerp(Vector3(0.142, -0.213, 0.055), lift)
+		right_target_pos += Vector3(-0.056 * arc, 0.066 * arc + 0.008 * bite, 0.012 * bite)
+		# Dip out of frame before taking the next piece from a stack.
+		right_target_pos.y -= 0.24 * smoothstep(0.61, 0.86, _meal.elapsed)
+		if fruit:
+			# Turn the whole forearm to support the fruit. Keep the wrist nearly straight.
+			var arm := Vector3(37, 24, -100) if equipped == "coconut" else Vector3(34, 24, -90)
+			right_target_rot = arm.lerp(Vector3(13, 46, -86), lift)
+			var roll := -25.0 if equipped == "banana" else -68.0
+			var yaw := 3.0 if equipped == "coconut" else 0.0
+			right_hand_rot = Vector3(-8, yaw, roll).lerp(Vector3(-14, 6, roll + 14.0), lift)
+		else:
+			right_target_rot = Vector3(14, 27, -10).lerp(Vector3(13, 46, -19), lift)
+			right_hand_rot = Vector3(-7, 4, 134).lerp(Vector3(-13, 7, 114), lift)
+		right_finger_curl = lerpf(MealMotion.curl(equipped), -12.0, smoothstep(0.51, 0.76, _meal.elapsed))
+
+	# Blend locomotion only on free limbs. Tools and food keep their own grips.
+	if not _igniting_fire and _swinging_tool.is_empty() and _meal.item.is_empty():
+		var free_right := active_hand_item.is_empty() or (is_swimming and (equipped == "axe" or equipped == "pickaxe"))
+		var low := stance.amount
+		left_target_pos += Vector3(0.035, 0.035, -0.045) * low
+		left_hand_rot.x -= 11.0 * low
+		if free_right:
+			right_target_pos += Vector3(-0.035, 0.035, -0.045) * low
+			right_hand_rot.x -= 11.0 * low
+		var weight := _stride.weight
+		if weight > 0.0:
+			left_target_pos = left_target_pos.lerp(_stride.left.position, weight)
+			left_target_rot = left_target_rot.lerp(_stride.left.rotation, weight)
+			left_hand_rot = left_hand_rot.lerp(_stride.left.wrist, weight)
+			left_finger_curl = lerpf(left_finger_curl, _stride.left.curl, weight)
+			if free_right:
+				right_target_pos = right_target_pos.lerp(_stride.right.position, weight)
+				right_target_rot = right_target_rot.lerp(_stride.right.rotation, weight)
+				right_hand_rot = right_hand_rot.lerp(_stride.right.wrist, weight)
+				right_finger_curl = lerpf(right_finger_curl, _stride.right.curl, weight)
+			elif not _instruments.compass.visible and not _rod.visible:
+				right_target_pos += Vector3(0.008 * cos(_stride.phase), -0.012, -0.024 * sin(_stride.phase)) * weight
+
+	if _swinging_tool == "punch":
+		var t := _tool_swing_elapsed
+		var guard := smoothstep(0.0, PUNCH_TIMING.y, t) * (1.0 - smoothstep(0.30, PUNCH_TIMING.x, t))
+		var reach := smoothstep(PUNCH_TIMING.y, PUNCH_TIMING.z, t) * (1.0 - smoothstep(0.24, 0.44, t))
+		right_target_pos = right_target_pos.lerp(Vector3(0.285, -0.18, -0.17), guard).lerp(Vector3(0.093, -0.069, -0.44), reach)
+		right_target_rot = right_target_rot.lerp(Vector3(24, 30, -22), guard).lerp(Vector3(14, 19, 2), reach)
+		right_hand_rot = right_hand_rot.lerp(Vector3(-5, -4, 0), guard)
+		right_finger_curl = lerpf(right_finger_curl, -70.0, guard)
+		left_target_pos = left_target_pos.lerp(Vector3(-0.25, -0.22, -0.24), guard)
+		left_finger_curl = lerpf(left_finger_curl, -67.0, guard)
 
 	if reading_watch:
 		left_target_pos = Vector3(-0.225, -0.087 + idle_y * 0.36, -0.237)
@@ -999,6 +1242,8 @@ func _animate_first_person_hands(delta: float) -> void:
 
 	# Exponential smoothing stays bounded during long frames.
 	var blend := 1.0 - exp(-14.0 * delta)
+	if (show_axe and _swinging_tool == "axe") or _swinging_tool == "punch":
+		blend = 1.0  # The swing curve already interpolates to the frame of contact.
 	left_arm.position = left_arm.position.lerp(left_target_pos, blend)
 	left_arm.rotation_degrees = left_arm.rotation_degrees.lerp(left_target_rot, blend)
 
@@ -1014,26 +1259,34 @@ func _animate_first_person_hands(delta: float) -> void:
 	if right_fingers:
 		right_fingers.rotation_degrees.x = lerpf(right_fingers.rotation_degrees.x, right_finger_curl, blend)
 
-	first_person_rig.flex_digits()
+	if food or show_axe or show_pickaxe or _swinging_tool == "punch" or _stride.weight > 0.0:
+		first_person_rig.fit_sleeve(1, camera.global_position, camera.global_basis)
+	if _stride.weight > 0.0:
+		first_person_rig.fit_sleeve(0, camera.global_position, camera.global_basis)
 	if _instruments.compass.visible:
 		_instruments.orient_compass(camera.global_basis, -global_basis.z)
-	elif _held_fruit.visible:
-		var size := 0.38 if equipped == "coconut" else 0.46
-		var tilt := Basis(Vector3.RIGHT, -0.32) * Basis(Vector3.BACK, -0.28 + idle_x)
-		_held_fruit.global_basis = camera.global_basis * tilt.scaled(Vector3.ONE * size)
 	elif _rod.visible:
 		var tilt := -1.21 + _fishing.rod_lift() + idle_y
 		_rod.global_basis = camera.global_basis * Basis(Vector3.UP, -0.23) * Basis(Vector3.RIGHT, tilt)
 		_fishing.update_line(_rod)
 	elif _bottle.visible:
-		_bottle.global_basis = camera.global_basis * Basis(Vector3.BACK, 0.19 + idle_x)
+		_bottle.global_basis = camera.global_basis * Basis(Vector3.BACK, 0.19 + idle_x).scaled(Vector3.ONE * 0.75)
+
+	var handle: Node3D = null
+	if show_axe:
+		handle = held_axe
+	elif show_pickaxe:
+		handle = held_pickaxe
+	elif _rod.visible:
+		handle = _rod
+	first_person_rig.flex_digits(handle, _held_fruit.visible and food)
 
 
 func _update_placement_preview() -> void:
 	placement_preview.hide()
 	_placement_valid = false
 	var item: String = _get_equipped_item()
-	if not raft or not PLACEABLE_SIZES.has(item) or _is_any_menu_open() or is_boarding or _at_helm or not raft.is_player_on_deck(self):
+	if not _meal.item.is_empty() or not raft or not PLACEABLE_SIZES.has(item) or _is_any_menu_open() or is_boarding or _at_helm or not raft.is_player_on_deck(self):
 		return
 
 	var deck := Plane(raft.global_basis.y, raft.to_global(Vector3.UP * ShipwreckRaft.DECK_HEIGHT))
@@ -1045,29 +1298,23 @@ func _update_placement_preview() -> void:
 	_placement_local_pos = raft.to_local(hit)
 	_placement_local_pos.y = ShipwreckRaft.DECK_HEIGHT
 	_placement_local_yaw = snappedf(rotation.y - raft.rotation.y, PI * 0.5)
-	var offset: float = dimensions.y * 0.5
 	if item == "deck_tile":
 		_placement_cell = raft.deck_cell_at(_placement_local_pos)
 		_placement_local_pos = raft.tile_center(_placement_cell)
 		_placement_local_yaw = 0.0
-		offset = 0.105
 		_placement_valid = raft.can_add_deck_tile(_placement_cell)
 	else:
 		var turned: bool = absf(sin(_placement_local_yaw)) > 0.5
 		_placement_footprint = Vector2(dimensions.z, dimensions.x) if turned else Vector2(dimensions.x, dimensions.z)
+		_placement_local_pos = raft.fit_deck_position(_placement_local_pos, _placement_footprint)
 		var local_foot: Vector3 = raft.to_local(global_position)
 		var area := Rect2(Vector2(_placement_local_pos.x, _placement_local_pos.z) - _placement_footprint * 0.5, _placement_footprint)
 		_placement_valid = not area.grow(0.30).has_point(Vector2(local_foot.x, local_foot.z)) \
 			and raft.is_valid_structure_placement(_placement_local_pos, _placement_footprint)
 
-	var box: BoxMesh = placement_preview.mesh
-	if not box.size.is_equal_approx(dimensions):
-		box.size = dimensions
-	var mat: StandardMaterial3D = placement_preview.get_active_material(0)
-	mat.albedo_color = Color(0.18, 0.89, 0.53, 0.40) if _placement_valid else Color(0.95, 0.24, 0.19, 0.52)
-	placement_preview.global_position = raft.to_global(_placement_local_pos + Vector3.UP * offset)
+	placement_preview.global_position = raft.to_global(_placement_local_pos)
 	placement_preview.global_rotation = Vector3(0, raft.rotation.y + _placement_local_yaw, 0)
-	placement_preview.show()
+	placement_preview.display(item, _placement_valid, dimensions.x)
 
 
 func _try_place_equipped_item(item: String) -> void:
@@ -1082,19 +1329,28 @@ func _try_place_equipped_item(item: String) -> void:
 		if not raft.add_deck_tile(_placement_cell):
 			return
 	else:
-		var structure: Node3D
-		match item:
-			"chest": structure = STORAGE_CHEST_SCENE.instantiate()
-			"bed": structure = RaftBed.new()
-			"campfire": structure = RaftCampfire.new()
-		structure.name = Catalog.ITEMS[item]["name"]
-		structure.position = _placement_local_pos
-		structure.rotation.y = _placement_local_yaw
-		structure.set_meta("footprint", _placement_footprint)
-		raft.placed_structures.add_child(structure, true)
+		build_fixture(item, _placement_local_pos, _placement_local_yaw)
 
 	_remove_item(item, 1)
 	_update_placement_preview()
+
+
+func build_fixture(item: String, at: Vector3, yaw: float) -> Node3D:
+	var structure: Node3D
+	match item:
+		"chest": structure = STORAGE_CHEST_SCENE.instantiate()
+		"bed": structure = RaftBed.new()
+		"campfire": structure = RaftCampfire.new()
+		_: return null
+	structure.name = Catalog.ITEMS[item].name
+	structure.position = at
+	structure.rotation.y = yaw
+	var size := PLACEABLE_SIZES[item]
+	var footprint := Vector2(size.z, size.x) if absf(sin(yaw)) > 0.5 else Vector2(size.x, size.z)
+	structure.set_meta("footprint", footprint)
+	structure.set_meta("item_id", item)
+	raft.placed_structures.add_child(structure, true)
+	return structure
 
 
 func use_raft_mast(mast: RaftMast) -> void:
@@ -1111,40 +1367,48 @@ func use_raft_mast(mast: RaftMast) -> void:
 
 func _try_install_equipped_helm() -> void:
 	if not _aiming_at_helm_mount():
-		_show_feedback("Mire no local do timão na popa, de dentro da jangada.")
+		_show_feedback("Afaste-se um passo e mire no suporte de madeira à direita da popa.")
 		return
 	if raft.helm.install():
 		_remove_item("helm", 1)
-		_show_feedback("Timão instalado. Use [E] para assumir e [A/D] para virar.")
+		_show_feedback("Fique entre a roda e a popa. Use [E] para assumir o timão.")
+
+
+func _aimed_fruit() -> FruitTarget:
+	var fruit := fruit_ray.get_collider() as FruitTarget
+	if not fruit or fruit.collision_layer == 0:
+		return null
+	# Coconuts hang higher than the other two crops.
+	if fruit.item != "coconut" and camera.global_position.distance_to(fruit_ray.get_collision_point()) > 3.8:
+		return null
+	return fruit
 
 
 func _update_interaction_target() -> void:
+	interaction_label.text = ControlBindings.prompt(_find_interaction())
+
+
+func _find_interaction() -> String:
 	_current_interactable = null
 
-	if _is_any_menu_open() or is_boarding:
-		interaction_label.text = ""
-		return
-	if _at_helm:
-		interaction_label.text = "[A / D] Virar   |   [E] Soltar o timão"
-		return
+	if _is_any_menu_open() or is_boarding or _at_helm or not _meal.item.is_empty():
+		return ""
 	if _fishing.phase != LineFishing.Phase.IDLE:
-		interaction_label.text = _fishing.prompt()
-		return
+		return _fishing.prompt()
 	if _get_equipped_item() == "helm" and _aiming_at_helm_mount():
-		interaction_label.text = "[Clique Esquerdo] Instalar o leme e o timão"
-		return
+		return "[Clique Esquerdo] Instalar o leme e o timão"
 
 	var equipped: String = _get_equipped_item()
 	if PLACEABLE_SIZES.has(equipped) and placement_preview.visible:
 		if _placement_valid:
-			interaction_label.text = "[Clique Esq.] Encaixar módulo" if equipped == "deck_tile" else "[Clique Esq.] Posicionar no convés"
-		else:
-			interaction_label.text = "Escolha uma peça livre junto ao convés" if equipped == "deck_tile" else "Espaço indisponível no convés"
-		return
+			return "[Clique Esq.] Encaixar módulo" if equipped == "deck_tile" else "[Clique Esq.] Posicionar no convés"
+		return "Escolha uma peça livre junto ao convés" if equipped == "deck_tile" else "Espaço indisponível no convés"
 	if _igniting_fire:
-		interaction_label.text = "Acendendo a fogueira…"
-		return
+		return "Acendendo a fogueira…"
 
+	_current_interactable = _aimed_fruit()
+	if _current_interactable:
+		return _current_interactable.get_interaction_prompt()
 	if interaction_ray and interaction_ray.is_colliding():
 		var col: Object = interaction_ray.get_collider()
 		if col is Node and not col.is_queued_for_deletion() and (col.is_in_group("interactable") or col.is_in_group("island_resource")):
@@ -1168,25 +1432,25 @@ func _update_interaction_target() -> void:
 
 	var tool_target: Node = _get_tool_target(equipped) if TOOL_SWINGS.has(equipped) else null
 	if tool_target:
-		interaction_label.text = tool_target.get_tool_prompt()
+		return tool_target.get_tool_prompt()
 	elif raft and _current_interactable == raft.helm and not _can_use_helm():
-		interaction_label.text = ""
+		return "Fique entre a roda e a popa, olhando para a proa"
 	elif _current_interactable and _current_interactable.has_method("get_interaction_prompt"):
-		interaction_label.text = _current_interactable.get_interaction_prompt()
+		return _current_interactable.get_interaction_prompt()
 	elif Catalog.SEEDS.has(equipped):
-		interaction_label.text = "[Clique Esq.] Plantar em solo livre"
+		return "[Clique Esq.] Plantar em solo livre"
 	elif Catalog.FRUITS.has(equipped):
-		interaction_label.text = "[Clique Esq. / F] Comer " + Catalog.ITEMS[equipped].name.to_lower()
+		return "[Clique Esq. / F] Comer " + Catalog.ITEMS[equipped].name.to_lower()
 	elif equipped == "fish" or equipped == "cooked_fish":
-		interaction_label.text = "[Clique Esq. / F] Comer peixe assado" if equipped == "cooked_fish" else "[Clique Esq. / F] Comer peixe"
+		return "[Clique Esq. / F] Comer peixe assado" if equipped == "cooked_fish" else "[Clique Esq. / F] Comer peixe"
 	elif equipped.is_empty() and _get_aimed_shark():
-		interaction_label.text = "[Clique Esquerdo] Atacar tubarão"
+		return "[Clique Esq.] Socar tubarão"
 	else:
-		interaction_label.text = ""
+		return ""
 
 
 func _get_aimed_shark() -> GreatWhiteShark:
-	var target := shark_attack_ray.get_collider() as Area3D
+	var target := punch_ray.get_collider() as Area3D
 	return target.get_parent() as GreatWhiteShark if target else null
 
 
@@ -1201,7 +1465,7 @@ func add_wood(amount: int) -> void:
 
 func receive_resources(resources: Dictionary, feedback: String) -> void:
 	for item_id: String in resources:
-		inventory[item_id] = int(inventory.get(item_id, 0)) + int(resources[item_id])
+		_credit_pickup(item_id, int(resources[item_id]))
 	if not resources.is_empty():
 		_refresh_items()
 	_show_feedback(feedback)
@@ -1209,21 +1473,31 @@ func receive_resources(resources: Dictionary, feedback: String) -> void:
 
 func add_fish(amount: int) -> void:
 	_add_item("fish", amount)
-	_show_feedback("Peixe coletado! Equipe na HotBar e clique para comer.")
+	_show_feedback("Peixe coletado!")
 
 
 func _consume_food(item: String) -> void:
+	if not MealMotion.edible(item) or inventory.get(item, 0) < 1 or not _meal.item.is_empty():
+		return
+	if _igniting_fire or is_boarding or _at_helm or is_dead or get_tree().paused or not _swinging_tool.is_empty():
+		return
+	if inventory_menu.visible:
+		_close_all_submenus()
+	_meal.start(item)
+
+
+func _finish_bite(item: String) -> void:
 	if item == "fish" or item == "cooked_fish":
-		eat_fish(item)
+		_eat_fish(item)
 	elif Catalog.FRUITS.has(item) and inventory.get(item, 0) > 0:
 		var fruit: Dictionary = Catalog.FRUITS[item]
 		_debit_item(item, 1)
 		hunger = minf(max_hunger, hunger + fruit.hunger)
 		thirst = minf(max_thirst, thirst + fruit.thirst)
-		_equip_dip = 1.0
-		receive_resources({fruit.seed: 1}, "Você comeu %s. +1 %s" % [
+		inventory[fruit.seed] += 1
+		_refresh_items()
+		_show_feedback("Você comeu %s. +1 %s" % [
 			Catalog.ITEMS[item].name.to_lower(), Catalog.ITEMS[fruit.seed].name.to_lower()])
-		_update_hud()
 
 
 func _plant(item: String) -> void:
@@ -1242,7 +1516,7 @@ func _plant(item: String) -> void:
 	_show_feedback("Plantio concluído. A árvore cresce em 2 minutos.")
 
 
-func eat_fish(item: String = "fish") -> void:
+func _eat_fish(item: String = "fish") -> void:
 	if int(inventory.get(item, 0)) <= 0:
 		return
 	var cooked: bool = item == "cooked_fish"
@@ -1252,7 +1526,6 @@ func eat_fish(item: String = "fish") -> void:
 	if not cooked:
 		thirst = minf(max_thirst, thirst + 5.0)
 	health = minf(max_health, health + (8.0 if cooked else 5.0))
-	_equip_dip = 1.0
 	_update_hud()
 	_show_feedback("Você comeu %s. (+%d de saciedade)" % ["peixe assado" if cooked else "peixe fresco", int(restore)])
 
@@ -1281,10 +1554,23 @@ func _on_fish_caught() -> void:
 	_equip_dip = 1.0
 
 
-func _add_item(item_id: String, amount: int) -> void:
-	if amount <= 0:
+# The inventory holds quantities for crafting, saves and chests. Each stack is
+# displayed in exactly one place in the backpack screen.
+func _credit_pickup(item_id: String, amount: int, preferred_slot := -1) -> void:
+	if amount <= 0 or not Catalog.ITEMS.has(item_id):
 		return
-	inventory[item_id] = int(inventory.get(item_id, 0)) + amount
+	inventory[item_id] += amount
+	if item_id in hotbar:
+		return
+	var slot := preferred_slot
+	if slot < 0 or slot >= hotbar.size() or not hotbar[slot].is_empty():
+		slot = hotbar.find("")
+	if slot >= 0:
+		hotbar[slot] = item_id
+
+
+func _add_item(item_id: String, amount: int) -> void:
+	_credit_pickup(item_id, amount)
 	_refresh_items()
 
 
@@ -1353,6 +1639,7 @@ func _get_equipped_item() -> String:
 
 
 func _open_inventory_menu() -> void:
+	_cancel_sprint()
 	_fishing.cancel()
 	_swinging_tool = ""
 	chest_menu.visible = false
@@ -1395,6 +1682,7 @@ func _craft_item(item_id: String) -> void:
 ## ==========================================
 
 func open_chest_ui(chest: StorageChest) -> void:
+	_cancel_sprint()
 	_swinging_tool = ""
 	_active_chest = chest
 	inventory_menu.visible = false
@@ -1426,15 +1714,25 @@ func _transfer_chest_item(item_id: String, deposit: bool, whole_stack: bool) -> 
 ## ==========================================
 
 func _close_all_submenus() -> void:
+	# Release the viewport's hover and tooltip before recapturing the pointer.
+	var viewport := get_viewport()
+	var hovered := viewport.gui_get_hovered_control() != null
+	if hovered:
+		viewport.notify_mouse_exited()
+	sea_chart.hide()
 	inventory_menu.visible = false
 	chest_menu.visible = false
 	_active_chest = null
+	if hovered:
+		viewport.notify_mouse_entered()
 	if not pause_menu.visible:
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 
 func _open_pause_menu() -> void:
-	_swinging_tool = ""
+	_cancel_sprint()
+	sea_chart.hide()
+	_pause_phase = 0.0
 	inventory_menu.visible = false
 	chest_menu.visible = false
 	pause_main_buttons.visible = true
@@ -1445,6 +1743,8 @@ func _open_pause_menu() -> void:
 
 
 func _resume_game() -> void:
+	_cancel_sprint()
+	_set_pause_sway(Vector3.ZERO)
 	pause_menu.visible = false
 	get_tree().paused = false
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
@@ -1485,12 +1785,12 @@ func _quit_game() -> void:
 
 
 func _is_any_menu_open() -> bool:
-	return pause_menu.visible or inventory_menu.visible or chest_menu.visible or is_dead
+	return pause_menu.visible or inventory_menu.visible or chest_menu.visible or sea_chart.visible or is_dead
 
 
 func _show_feedback(msg: String) -> void:
 	if feedback_label:
-		feedback_label.text = msg
+		feedback_label.text = ControlBindings.prompt(msg)
 		_feedback_timer = 3.2
 
 
@@ -1511,7 +1811,9 @@ func take_damage(amount: float, reason: String, knockback: Vector3 = Vector3.ZER
 func _trigger_death(reason: String) -> void:
 	if is_dead:
 		return
+	_cancel_sprint()
 	is_dead = true
+	_meal.start("")
 	_fishing.cancel()
 	is_boarding = false
 	_leave_helm()
@@ -1536,6 +1838,7 @@ func _respawn_player() -> void:
 	if not is_dead:
 		return
 	is_dead = false
+	stance.set_amount(0.0)
 	_poison_timer = 0.0
 	hud.reset()
 
@@ -1638,6 +1941,8 @@ func _update_hud() -> void:
 	if not status_bars or not mode_label:
 		return
 
+	$HUD/Crosshair.visible = not sea_chart.visible and not pause_menu.visible
+	$HUD/HotBarPanel.visible = not chest_menu.visible and not sea_chart.visible and not pause_menu.visible
 	status_bars.visible = not _is_any_menu_open()
 	mode_label.visible = status_bars.visible
 	interaction_label.visible = status_bars.visible
@@ -1654,6 +1959,8 @@ func _update_hud() -> void:
 	elif is_on_floor() and not is_swimming and (not raft or not raft.is_player_on_deck(self)):
 		state_text = "EM TERRA FIRME"
 	var equipped: String = "" if is_boarding or _at_helm else _get_equipped_item()
+	if stance.amount > 0.5 and not is_swimming:
+		state_text += " · AGACHADO"
 	var item_hint: String = ""
 	if equipped == "paddle":
 		if raft and not raft.get_rowing_edge(self).is_zero_approx():
@@ -1673,7 +1980,7 @@ func _update_hud() -> void:
 	elif equipped == "pickaxe" and not is_swimming:
 		item_hint = "  ·  [Clique Esq.] Usar picareta"
 	elif equipped == "helm":
-		item_hint = "  ·  Mire na popa para instalar o timão"
+		item_hint = "  ·  Mire no suporte de madeira à direita, perto da popa"
 	elif Catalog.SEEDS.has(equipped):
 		item_hint = "  ·  [Clique Esq.] Plantar"
 	elif Catalog.FRUITS.has(equipped):
@@ -1686,45 +1993,13 @@ func _update_hud() -> void:
 		item_hint = "  ·  [G] Lançar a linha" if _fishing.phase == LineFishing.Phase.IDLE else ""
 
 	if _at_helm:
-		item_hint = "  ·  [A/D] Virar   [E] Soltar   [T] Ver horas"
-	elif is_boarding or _igniting_fire:
+		item_hint = "  ·  [A/D] Virar   [E] Soltar   [T] Ver horas   [M] Mapa"
+	elif is_boarding or _igniting_fire or not _meal.item.is_empty() or placement_preview.visible:
 		item_hint = ""
 	elif item_hint.is_empty():
-		item_hint = "  ·  [E] Interagir   [Tab] Inventário   [T] Ver horas"
-	var caption := state_text + item_hint
+		item_hint = "  ·  [E] Interagir   [Tab] Inventário   [T] Ver horas   [M] Mapa"
+	var caption := state_text + ControlBindings.prompt(item_hint)
 	if mode_label.text != caption:
 		mode_label.text = caption
 
 	status_bars.update_stats(health, max_health, oxygen, max_oxygen, hunger, max_hunger, thirst, max_thirst)
-
-
-func _ensure_input_actions() -> void:
-	var bindings: Dictionary = {
-		"move_forward": [KEY_W, KEY_UP],
-		"move_backward": [KEY_S, KEY_DOWN],
-		"move_left": [KEY_A, KEY_LEFT],
-		"move_right": [KEY_D, KEY_RIGHT],
-		"jump": [KEY_SPACE],
-		"sprint": [KEY_SHIFT],
-		"crouch": [KEY_CTRL, KEY_C],
-		"interact": [KEY_E],
-		"eat_item": [KEY_F],
-		"check_watch": [KEY_T],
-		"drink_water": [KEY_G],
-		"toggle_inventory": [KEY_TAB, KEY_I, KEY_B],
-		"hotbar_1": [KEY_1, KEY_KP_1],
-		"hotbar_2": [KEY_2, KEY_KP_2],
-		"hotbar_3": [KEY_3, KEY_KP_3],
-		"hotbar_4": [KEY_4, KEY_KP_4],
-		"hotbar_5": [KEY_5, KEY_KP_5],
-		"hotbar_6": [KEY_6, KEY_KP_6]
-	}
-
-	for action_name: String in bindings.keys():
-		if not InputMap.has_action(action_name):
-			InputMap.add_action(action_name)
-		for key_code: int in bindings[action_name]:
-			var ev := InputEventKey.new()
-			ev.physical_keycode = key_code as Key
-			if not InputMap.action_has_event(action_name, ev):
-				InputMap.action_add_event(action_name, ev)

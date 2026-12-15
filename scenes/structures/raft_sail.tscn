@@ -7,13 +7,13 @@
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_sail"]
 shader = ExtResource("1_cloth")
 
+[sub_resource type="ShaderMaterial" id="RolledCanvas"]
+shader = ExtResource("1_cloth")
+shader_parameter/rolled = true
+
 [sub_resource type="ShaderMaterial" id="Spar"]
 shader = ExtResource("2_spar")
 shader_parameter/spar = true
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_canvas"]
-albedo_color = Color(0.77, 0.66, 0.49, 1)
-roughness = 0.97
 
 [sub_resource type="CylinderMesh" id="CylinderMesh_yard"]
 material = SubResource("Spar")
@@ -23,7 +23,7 @@ height = 2.8
 radial_segments = 10
 
 [sub_resource type="CylinderMesh" id="CylinderMesh_rolled"]
-material = SubResource("StandardMaterial3D_canvas")
+material = SubResource("RolledCanvas")
 top_radius = 0.12
 bottom_radius = 0.12
 height = 2.46

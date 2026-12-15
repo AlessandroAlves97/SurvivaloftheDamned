@@ -87,16 +87,32 @@ func _run() -> void:
 	player.add_wood(18)
 	player.add_fish(3)
 	await process_frame
-	_check(player.hotbar.all(func(id): return id.is_empty()), "newly collected items stay in the inventory")
+	_check(player.hotbar[0] == "wood" and player.hotbar[1] == "fish", "new pickups fill the first available slots")
+	_check(menu._bag_slots[0].item_id == "", "assigned stacks appear only on the bar")
+	for close_key in [KEY_TAB, KEY_ESCAPE]:
+		_move(Vector2(5, 5))
+		_move(bar.get_child(0).get_global_rect().get_center())
+		await create_timer(0.68).timeout
+		var panel: PopupPanel
+		for child in bar.get_child(0).get_children(true):
+			if child is PopupPanel and child.visible:
+				panel = child
+		_check(is_instance_valid(panel), "hotbar shows details during hover")
+		_key(close_key)
+		await process_frame
+		_check(not menu.visible and (not is_instance_valid(panel) or not panel.visible), "closing dismisses hotbar tooltip")
+		_key(KEY_TAB)
+		await process_frame
+	_drag(bar.get_child(0), menu._bag_slots[0].get_global_rect().get_center())
+	_drag(bar.get_child(1), menu._bag_slots[1].get_global_rect().get_center())
 	var wood: Button = menu._bag_slots[0]
-	var fish: Button = menu._bag_slots[1]
 	_check(wood.text == "" and wood.tooltip_text.begins_with("Madeira\n") and menu._bag_slots[0]._icon.texture != null,
 		"an owned item shows a texture and keeps the item name and details in the tooltip")
 	_click(wood)
 	_check(menu.selected_item() == "wood", "clicking a stack selects it")
 	_key(KEY_3)
 	_check(player.hotbar[2] == "wood" and player.selected_hotbar_slot == 2, "a number assigns an item to the requested slot")
-	_drag(fish, bar.get_child(2).get_global_rect().get_center())
+	_drag(menu._bag_slots[0], bar.get_child(2).get_global_rect().get_center())
 	_check(player.hotbar[2] == "fish" and player.inventory["wood"] == 18,
 		"dropping into an occupied hotbar slot replaces its shortcut and keeps the old stack")
 	_drag(bar.get_child(2), bar.get_child(1).get_global_rect().get_center())
@@ -106,7 +122,7 @@ func _run() -> void:
 	_click(wood)
 	_click(bar.get_child(4))
 	_check(player.hotbar[4] == "wood", "clicking the hotbar assigns the selected item")
-	_click(fish)
+	_click(menu._bag_slots[0])
 	_key(KEY_5)
 	_check(player.hotbar[4] == "fish" and player.inventory["wood"] == 18, "number key replaces an occupied shortcut")
 	_key(KEY_TAB)
@@ -140,15 +156,23 @@ func _run() -> void:
 	_mouse(false)
 	await process_frame
 	_check(menu._tabs.current_tab == 0 and menu._bag.is_visible_in_tree(), "can return to the inventory tab")
-	_check(menu._bag_slots[5].item_id == "fishing_rod", "crafted items appear as new bag slots")
+	_check(menu._bag_slots[4].item_id == "fishing_rod", "crafted items appear as new bag slots")
 	_move(Vector2(10, 10))
-	_move(menu._bag_slots[5].get_global_rect().get_center())
-	_check(root.gui_get_hovered_control() == menu._bag_slots[5], "cursor hovers the inventory item itself")
+	_move(menu._bag_slots[4].get_global_rect().get_center())
+	_check(root.gui_get_hovered_control() == menu._bag_slots[4], "cursor hovers the inventory item itself")
 	player.hunger = 20.0
-	_click(fish, MOUSE_BUTTON_RIGHT)
-	_check(player.inventory["fish"] == 1 and player.hunger >= 49.0, "right-clicking a fish in the bag still consumes it")
-	_click(fish, MOUSE_BUTTON_RIGHT)
-	_check(player.inventory["fish"] == 0 and player.hotbar[4] == "", "consuming the last item clears its shortcut")
+	_click(bar.get_child(4), MOUSE_BUTTON_RIGHT)
+	_check(not menu.visible and player.inventory.fish == 2, "right-click closes the menu to show the animation")
+	await create_timer(1.0).timeout
+	_check(player.inventory["fish"] == 1 and player.hunger >= 49.0, "right-clicking a fish on the hotbar consumes it")
+	_key(KEY_TAB)
+	await process_frame
+	_drag(bar.get_child(4), menu._bag_slots[6].get_global_rect().get_center())
+	_click(menu._bag_slots[1], MOUSE_BUTTON_RIGHT)
+	await create_timer(1.0).timeout
+	_key(KEY_TAB)
+	await process_frame
+	_check(player.inventory["fish"] == 0 and player.hotbar[4] == "", "eating from the backpack consumes the remaining fish")
 	_click(menu._bag_slots[0])
 	_key(KEY_2)
 	_drag(bar.get_child(1), Vector2(12, 90))

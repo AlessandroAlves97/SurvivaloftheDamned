@@ -7,6 +7,7 @@ const Species := Models.Species
 const DEPTH_RANGES: Array[Vector2] = [Vector2(1.8, 24), Vector2(3, 31), Vector2(16, 65), Vector2(42, 145)]
 const NAMES: Array[String] = ["Peixe-Recife", "Peixe-Leque", "Peixe-Prateado", "Peixe-Lanterna"]
 
+@export var use_blender_model := true
 @export var swim_speed: float = 2.4
 @export var dart_speed: float = 4.6
 @export var turn_speed: float = 3.2
@@ -30,6 +31,7 @@ var _lure_light: OmniLight3D
 @onready var tail_pivot: Node3D = $Visuals/TailPivot
 @onready var left_fin: Node3D = $Visuals/LeftPectoralFin
 @onready var right_fin: Node3D = $Visuals/RightPectoralFin
+@onready var lure: MeshInstance3D = $Visuals/Lure
 @onready var body_mesh: MeshInstance3D = $Visuals/BodyMesh
 
 
@@ -65,18 +67,32 @@ static func species_for_depth(depth: float, shallow_variant: bool) -> Species:
 func _apply_species_style() -> void:
 	species_name = NAMES[species]
 	_habitat = DEPTH_RANGES[species]
-	var parts := Models.parts(species)
-	var size: Vector3 = Models.FORM[species]
-	body_mesh.mesh = parts[0]
-	$Visuals/TailPivot.mesh = parts[1]
-	tail_pivot.position.z = size.z * 0.88
-	$Visuals/LeftPectoralFin.mesh = parts[2]
-	$Visuals/RightPectoralFin.mesh = parts[2]
-	left_fin.position = Vector3(-size.x * 0.91, -size.y * 0.16, -size.z * 0.29)
-	right_fin.position = left_fin.position * Vector3(-1, 1, 1)
-	$Visuals/Lure.visible = species == Species.LANTERN
-	$Visuals/Lure.mesh = parts[3] if species == Species.LANTERN else null
-	if species == Species.LANTERN and not _lure_light:
+	var glow_offset := Vector3.ZERO
+	lure.visible = species == Species.LANTERN
+	lure.transform = Transform3D.IDENTITY
+	lure.mesh = null
+	body_mesh.lod_bias = 0.72 if lure.visible and use_blender_model else 1.0
+	if use_blender_model:
+		glow_offset = Models.BlenderFish.model(species).fit(visuals)
+	else:
+		for part: MeshInstance3D in visuals.get_children():
+			part.material_override = null
+		var parts := Models.parts(species)
+		var size: Vector3 = Models.FORM[species]
+		body_mesh.mesh = parts[0]
+		$Visuals/TailPivot.mesh = parts[1]
+		tail_pivot.position.z = size.z * 0.88
+		$Visuals/LeftPectoralFin.mesh = parts[2]
+		$Visuals/RightPectoralFin.mesh = parts[2]
+		left_fin.scale.x = -1.0
+		left_fin.position = Vector3(-size.x * 0.91, -size.y * 0.16, -size.z * 0.29)
+		right_fin.position = left_fin.position * Vector3(-1, 1, 1)
+		lure.mesh = parts[3] if lure.visible else null
+		if lure.visible:
+			glow_offset = lure.mesh.get_aabb().get_center()
+	if not lure.visible:
+		return
+	if not _lure_light:
 		_lure_light = OmniLight3D.new()
 		_lure_light.light_color = Color("58eaff")
 		_lure_light.omni_range = 0.93
@@ -84,9 +100,9 @@ func _apply_species_style() -> void:
 		_lure_light.distance_fade_enabled = true
 		_lure_light.distance_fade_begin = 5.0
 		_lure_light.distance_fade_length = 3.0
-		$Visuals/Lure.add_child(_lure_light)
-		_lure_light.position = parts[3].get_aabb().get_center()
+		lure.add_child(_lure_light)
 		_lure_light.light_energy = 0.43
+	_lure_light.position = glow_offset
 
 
 func _floor_at(point: Vector3) -> float:
@@ -142,14 +158,20 @@ func _process(delta: float) -> void:
 	if new_forward.length_squared() > 0.001 and absf(new_forward.dot(Vector3.UP)) < 0.98:
 		look_at(global_position + new_forward, Vector3.UP)
 
-	# Animação de nado da cauda e nadadeiras
+	animate_swim(delta)
+
+
+func animate_swim(delta: float) -> void:
 	var wag_freq: float = lerpf(6.5, 13.5, clampf((_current_speed - swim_speed) / maxf(dart_speed - swim_speed, 0.1), 0.0, 1.0))
 	_swim_cycle = wrapf(_swim_cycle + delta * wag_freq, 0.0, TAU)
 	var s: float = sin(_swim_cycle)
 	var c: float = cos(_swim_cycle)
 
 	if _lure_light and species == Species.LANTERN:
-		_lure_light.light_energy = 0.43 + 0.09 * sin(_swim_cycle)
+		_lure_light.light_energy = 0.43 + 0.09 * s
+		if use_blender_model:
+			lure.rotation.x = 0.038 * sin(_swim_cycle - 0.9)
+			lure.rotation.y = 0.054 * c
 	if tail_pivot:
 		tail_pivot.rotation.y = sin(_swim_cycle - 0.58) * 0.48
 	if visuals:

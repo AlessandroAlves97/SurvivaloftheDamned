@@ -11,6 +11,8 @@ extends Node3D
 @export var night_fog_density: float = 0.004
 @export var night_water_fog: Color = Color(0.01, 0.04, 0.10, 1)
 
+const VoyageFile := preload("res://scripts/world/voyage_file.gd")
+const VoyageState := preload("res://scripts/world/voyage_state.gd")
 const FLOATING_WOOD_SCENE := preload("res://scenes/items/floating_wood.tscn")
 const FISH_SCENE := preload("res://scenes/creatures/fish.tscn")
 const SHARK_SCENE := preload("res://scenes/creatures/great_white_shark.tscn")
@@ -31,6 +33,33 @@ const SeaFloor := preload("res://scripts/world/seafloor_generator.gd")
 var _spawn_timer: float = 0.0
 var _fish_spawn_timer: float = 0.0
 var _fish_container: Node3D = null
+var save_path := VoyageFile.PATH
+var _resume_data: Dictionary = {}
+
+
+func save_voyage() -> Error:
+	if player.is_dead or player.is_boarding:
+		return ERR_BUSY
+	return VoyageFile.write(save_path, VoyageState.capture(self))
+
+
+func load_voyage() -> Error:
+	var state := VoyageFile.read(save_path)
+	if state.is_empty():
+		return ERR_FILE_CORRUPT
+	# A fresh scene prevents duplicating items, timers and streamed islands.
+	var scene := load(scene_file_path) as PackedScene
+	var next := scene.instantiate()
+	next.save_path = save_path
+	next._resume_data = state
+	next.get_node("SeaFloor").voyage = state
+	var tree := get_tree()
+	var error := tree.change_scene_to_node(next)
+	if error == OK:
+		tree.paused = false
+	else:
+		next.free()
+	return error
 
 
 func _ready() -> void:
@@ -41,7 +70,13 @@ func _ready() -> void:
 	_fish_container.name = "MarineLifeContainer"
 	add_child(_fish_container)
 	call_deferred("_spawn_initial_fish_population")
-	call_deferred("_spawn_sharks")
+	if _resume_data.is_empty():
+		call_deferred("_spawn_sharks")
+		if FileAccess.file_exists(save_path) or FileAccess.file_exists(save_path + ".bak"):
+			player._show_feedback("Partida salva disponível · [Esc] Carregar partida")
+	else:
+		VoyageState.restore(self, _resume_data)
+		_resume_data = {}
 
 
 func _process(delta: float) -> void:
@@ -51,6 +86,8 @@ func _process(delta: float) -> void:
 
 	ocean_mesh.follow(player.global_position, delta)
 	sea_floor.update_exploration(player.global_position, 1.0 - day_night.night_factor)
+	if not player.is_dead:
+		player.sea_chart.observe(player, sea_floor.get_seafloor_height, water_level)
 
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if cam:

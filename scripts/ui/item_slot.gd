@@ -1,5 +1,6 @@
 extends Button
 
+const Bindings := preload("res://scripts/player/control_bindings.gd")
 const Catalog := preload("res://scripts/items/item_catalog.gd")
 
 signal item_dropped(item_id: String, source_slot: int, destination_slot: int)
@@ -64,6 +65,8 @@ func set_highlighted(selected: bool) -> void:
 
 
 func _make_custom_tooltip(for_text: String) -> Object:
+	if mouse_filter == MOUSE_FILTER_IGNORE or item_id.is_empty() or for_text.strip_edges().is_empty():
+		return null
 	var panel := PanelContainer.new()
 	var style := _frame(Color(0.035, 0.065, 0.095), Color(0.31, 0.49, 0.58))
 	style.set_content_margin_all(12)
@@ -78,7 +81,7 @@ func _make_custom_tooltip(for_text: String) -> Object:
 	title.modulate = Color(0.98, 0.83, 0.60)
 	content.add_child(title)
 	var detail := Label.new()
-	detail.text = for_text.substr(title.text.length() + 1)
+	detail.text = Bindings.prompt(for_text.substr(title.text.length() + 1))
 	detail.custom_minimum_size.x = 254
 	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	detail.add_theme_font_size_override("font_size", 14)

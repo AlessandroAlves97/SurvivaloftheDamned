@@ -72,6 +72,7 @@ func _pose(tip: Vector3, heading: Vector3) -> void:
 
 func _settle() -> void:
 	_settled = true
+	add_to_group("recoverable")
 	set_physics_process(false)
 	set_deferred("collision_layer", 2)
 	add_to_group("interactable")

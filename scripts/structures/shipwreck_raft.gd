@@ -2,6 +2,7 @@ extends StaticBody3D
 
 const RaftMast := preload("res://scripts/structures/raft_mast.gd")
 const RaftHelm := preload("res://scripts/structures/raft_helm.gd")
+const Art := preload("res://scripts/items/nautical_art.gd")
 const Details := preload("res://scripts/structures/raft_details.gd")
 
 @export var water_drag: float = 1.8
@@ -10,16 +11,20 @@ const Details := preload("res://scripts/structures/raft_details.gd")
 @export var paddle_acceleration: float = 11.0
 @export var sail_speed: float = 3.8
 
-const TILE_SIZE := 2.3
+const TILE_SIZE := 2.10
+const STRUCTURE_MARGIN := 0.10
 const DECK_HEIGHT := 0.20
 const TILE_OFFSET := Vector2.ONE * TILE_SIZE
 const DIRECTIONS: Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
+# The tiller sweeps over the stern, independently of the wheel to starboard.
+const TILLER_AREA := Rect2(-0.46, TILE_SIZE - 0.81, 0.92, 0.81)
 const ROWING_EDGE_WIDTH: float = 0.65
 const BOARDING_MAX_GAP: float = 0.60
 const SHORE_CLEARANCE: float = 0.30
 
 var linear_velocity_xz: Vector3 = Vector3.ZERO
 var angular_velocity_y: float = 0.0
+var _rails: Dictionary[Vector2i, MeshInstance3D] = {}
 var _deck_cells: Dictionary[Vector2i, bool] = {
 	Vector2i(0, 0): true, Vector2i(0, 1): true, Vector2i(1, 0): true, Vector2i(1, 1): true,
 }
@@ -34,6 +39,8 @@ func _ready() -> void:
 	add_to_group("raft")
 	Details.add_deck($Visuals, Vector3.UP * DECK_HEIGHT, TILE_SIZE * 2.0, 0)
 	Details.rig_mast(mast)
+	for cell: Vector2i in _deck_cells:
+		_update_rails(cell)
 
 
 func _physics_process(delta: float) -> void:
@@ -219,20 +226,42 @@ func _has_footing(point: Vector3) -> bool:
 	var feet := _footprint(point, Vector2(0.80, 0.80))
 	if feet.intersects(_footprint(mast.position, Vector2(0.64, 0.64))):
 		return false
-	if helm.installed and feet.intersects(_footprint(helm.position, Vector2(0.48, 0.30))):
-		return false
+	if helm.installed:
+		var stand := _footprint(helm.position + Vector3.BACK * 0.065, Vector2(0.48, 0.34))
+		if feet.intersects(stand) or feet.intersects(TILLER_AREA):
+			return false
 	return not _overlaps_furniture(feet)
 
 
+# A 1.90 m bed plus both margins fills a module exactly. Only snap
+# against a free edge, leaving the aim unrestricted across joined tiles.
+func fit_deck_position(point: Vector3, footprint: Vector2) -> Vector3:
+	var cell := deck_cell_at(point)
+	var center := tile_center(cell)
+	var offset := Vector2(point.x - center.x, point.z - center.z)
+	for axis in 2:
+		if not is_equal_approx(footprint[axis] + STRUCTURE_MARGIN * 2.0, TILE_SIZE):
+			continue
+		var next := cell
+		next[axis] += int(signf(offset[axis]))
+		if absf(offset[axis]) <= 0.20 and not _deck_cells.has(next):
+			point[axis * 2] = center[axis * 2]
+	return point
+
+
 func is_valid_structure_placement(local_pos: Vector3, footprint: Vector2 = Vector2(0.96, 0.68)) -> bool:
-	var area := _footprint(local_pos, footprint).grow(0.10)
-	var first: Vector2i = _cell_at(area.position)
-	var last: Vector2i = _cell_at(area.end)
+	var area := _footprint(local_pos, footprint).grow(STRUCTURE_MARGIN)
+	var first: Vector2i = _cell_at(area.position + Vector2.ONE * 0.0001)
+	var last: Vector2i = _cell_at(area.end - Vector2.ONE * 0.0001)
 	for x in range(first.x, last.x + 1):
 		for z in range(first.y, last.y + 1):
 			if not _deck_cells.has(Vector2i(x, z)):
 				return false
-	if area.intersects(_footprint(mast.position, Vector2(0.72, 0.72))) or area.intersects(_footprint(helm.position, Vector2(0.93, 0.98))):
+	# Keep the pedestal and the operator's footing clear even before installation.
+	var station := _footprint(helm.position + Vector3.BACK * 0.55, Vector2(0.98, 1.88))
+	if area.intersects(_footprint(mast.position, Vector2(0.72, 0.72))):
+		return false
+	if area.intersects(station) or area.intersects(TILLER_AREA):
 		return false
 	return not _overlaps_furniture(area)
 
@@ -285,5 +314,28 @@ func add_deck_tile(cell: Vector2i) -> bool:
 	collider.shape = shape
 	collider.position = center - Vector3.UP * 0.15
 	add_child(collider)
+	_update_rails(cell)
 	Details.add_deck($Visuals, center, TILE_SIZE, 1 + posmod(cell.x + cell.y * 2, 3))
 	return true
+
+
+# Twice the grid position identifies one shared edge without float keys.
+# Only the four edges touched by a placement can become interior joins.
+func _update_rails(cell: Vector2i) -> void:
+	for side in DIRECTIONS:
+		var edge := cell * 2 + side
+		var outward := Vector3(side.x, 0.0, side.y)
+		var position_on_deck := tile_center(cell) + outward * (TILE_SIZE * 0.5)
+		if _deck_cells.has(cell + side):
+			if _rails.has(edge):
+				_rails[edge].queue_free()
+				_rails.erase(edge)
+				Details.add_joint($Visuals, position_on_deck, side, TILE_SIZE)
+			continue
+		var rail := Art.attach($Visuals, &"Gunwale", position_on_deck)
+		# The salvaged rail model spans 2.30 m. Keep its cross section and ropes intact.
+		var lean := sin(edge.x * 12.21 + edge.y * 8.57)
+		rail.scale.x = TILE_SIZE / 2.30
+		rail.position += outward * (lean * 0.022) - Vector3.UP * 0.008
+		rail.rotation = Vector3(0.0, atan2(outward.x, outward.z) + lean * 0.018, lean * 0.009)
+		_rails[edge] = rail

@@ -37,7 +37,9 @@ static func height_at(point: Vector2, seabed: float, rolling: float, crags: floa
 	for island: Vector4 in ISLANDS:
 		var offset: Vector2 = point - Vector2(island.x, island.y)
 		var radii := Vector2(island.z, island.w)
-		if absf(offset.x) > radii.x * 2.0 or absf(offset.y) > radii.y * 2.0:
+		# Leave several terrain cells for a shallow apron around the small islands.
+		var reach := radii * maxf(2.0, 1.0 + 10.0 / minf(radii.x, radii.y))
+		if absf(offset.x) > reach.x or absf(offset.y) > reach.y:
 			continue
 		var normalized: Vector2 = offset / radii
 		var scale_factor: float = smoothstep(5.0, 28.0, radii.x)
@@ -48,6 +50,9 @@ static func height_at(point: Vector2, seabed: float, rolling: float, crags: floa
 		var shoulder: float = 1.0 - smoothstep(0.05, 0.32, normalized.distance_to(Vector2(-0.46, -0.12)))
 		plateau += shoulder * 4.6 * scale_factor + rolling * 0.34 * scale_factor
 		var shore: float = lerpf(plateau, beach, smoothstep(0.43, 0.86, distance))
-		var bank: float = 1.0 - smoothstep(1.20, 1.90, distance)
+		var offshore := (distance - 1.0) * minf(radii.x, radii.y)
+		var shallows := maxf(3.6, minf(radii.x, radii.y) * 0.2)
+		var drop := maxf(9.5, minf(radii.x, radii.y) * 0.90)
+		var bank: float = 1.0 - smoothstep(shallows, drop, offshore)
 		height = maxf(height, lerpf(seabed, shore, bank))
 	return height

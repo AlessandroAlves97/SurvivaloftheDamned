@@ -55,6 +55,7 @@ const CAVE_DEFINITIONS: Array[Dictionary] = [
 	}
 ]
 
+var voyage: Dictionary = {}
 var _terrain := SeafloorTerrain.new()
 var _rock_mat: StandardMaterial3D
 var _limestone := ShaderMaterial.new()
@@ -73,7 +74,8 @@ func _ready() -> void:
 	var camps := Node3D.new()
 	camps.name = "CastawayCamps"
 	add_child(camps)
-	_terrain.initialize(CAVE_DEFINITIONS, camps)
+	_terrain.initialize(CAVE_DEFINITIONS, camps, voyage)
+	voyage = {}
 	_init_shared_materials()
 	_build_all_caves_and_arches()
 	_populate_shallow_life()
@@ -482,6 +484,7 @@ func _build_landmarks() -> void:
 func _build_wreck(parent: Node3D) -> void:
 	var wreck := StaticBody3D.new()
 	wreck.name = "CostelasDoNaufragio"
+	wreck.add_to_group("hard_wood")
 	var site: Vector2 = SeafloorTerrain.WRECK_SITE
 	wreck.position = Vector3(site.x, get_seafloor_height(site.x, site.y), site.y)
 	wreck.rotation.y = deg_to_rad(-21.0)
