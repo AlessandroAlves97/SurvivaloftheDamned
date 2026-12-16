@@ -19,7 +19,10 @@ func _check(ok: bool, message: String) -> void:
 
 
 func _run() -> void:
-	if change_scene_to_file("res://scenes/world/main_world.tscn") != OK:
+	var scene := preload("res://scenes/world/main_world.tscn").instantiate()
+	var profile := "user://test_expedition_%d.cfg" % Time.get_ticks_usec()
+	scene.get_node("Player/HUD/PauseMenu/Margin/OptionsBox").profile_path = profile
+	if change_scene_to_node(scene) != OK:
 		quit(1)
 		return
 	await scene_changed
@@ -29,7 +32,14 @@ func _run() -> void:
 	var raft = player.raft
 	_check(raft.is_player_on_deck(player), "início no convés")
 	var barrel = current_scene.get_node("FloatingDebris/FloatingBarrel")
+	var previous_pose: Transform3D = player.global_transform
+	var previous_pitch: float = player.head.rotation.x
+	player.global_position = barrel.global_position + Vector3.BACK * 1.25
+	player.rotation.y = 0.0
+	player.head.rotation.x = -0.90
 	barrel.interact(player)
+	player.global_transform = previous_pose
+	player.head.rotation.x = previous_pitch
 	barrel.interact(player)
 	_check(player.inventory.wood == 1 and player.inventory.fiber == 1, "o barril só entrega recursos uma vez")
 	var clock = current_scene.day_night
@@ -70,7 +80,7 @@ func _run() -> void:
 	player.receive_resources({"wood": 3, "fish": 1}, "")
 	player._open_inventory_menu()
 	player._craft_item("fishing_rod")
-	player._assign_hotbar_item("fishing_rod", 0)
+	_check(player.hotbar[0] == "fishing_rod", "fabricação aproveita o espaço liberado pelos ingredientes")
 	player._close_all_submenus()
 	_check(player.inventory.fish == 0 and player.inventory.wood == 0 and player.inventory.fishing_rod == 1, "custo da vara")
 	player.head.rotation.x = -1.52
@@ -121,6 +131,8 @@ func _run() -> void:
 	graphics.item_selected.emit(0)
 	_check(is_equal_approx(root.scaling_3d_scale, 1.0) and clock.shadows_enabled, "retorno à qualidade completa")
 	player._close_options()
+	if FileAccess.file_exists(profile):
+		DirAccess.remove_absolute(profile)
 	var paused_at: float = current_scene.day_night.time_of_day
 	for frame in range(40):
 		await physics_frame

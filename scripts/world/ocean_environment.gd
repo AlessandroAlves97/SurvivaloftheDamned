@@ -11,7 +11,9 @@ extends Node3D
 @export var night_fog_density: float = 0.004
 @export var night_water_fog: Color = Color(0.01, 0.04, 0.10, 1)
 
-const VoyageFile := preload("res://scripts/world/voyage_file.gd")
+const VoyageFlow := preload("res://scripts/world/voyage_flow.gd")
+const Slots := preload("res://scripts/world/voyage_slots.gd")
+const AUTOSAVE_SECONDS := 300.0
 const VoyageState := preload("res://scripts/world/voyage_state.gd")
 const FLOATING_WOOD_SCENE := preload("res://scenes/items/floating_wood.tscn")
 const FISH_SCENE := preload("res://scenes/creatures/fish.tscn")
@@ -33,33 +35,49 @@ const SeaFloor := preload("res://scripts/world/seafloor_generator.gd")
 var _spawn_timer: float = 0.0
 var _fish_spawn_timer: float = 0.0
 var _fish_container: Node3D = null
-var save_path := VoyageFile.PATH
+var voyages := Slots.new()
+var elapsed := 0.0
+var _since_save := 0.0
 var _resume_data: Dictionary = {}
 
 
-func save_voyage() -> Error:
+func save_voyage(replace_slot := 0) -> Error:
 	if player.is_dead or player.is_boarding:
 		return ERR_BUSY
-	return VoyageFile.write(save_path, VoyageState.capture(self))
+	var state := VoyageState.capture(self)
+	state.elapsed = elapsed
+	var result := voyages.save(state, replace_slot)
+	if result == OK:
+		_since_save = 0.0
+		player.get_node("HUD/SaveSpinner").play()
+	return result
 
 
 func load_voyage() -> Error:
-	var state := VoyageFile.read(save_path)
-	if state.is_empty():
-		return ERR_FILE_CORRUPT
-	# A fresh scene prevents duplicating items, timers and streamed islands.
-	var scene := load(scene_file_path) as PackedScene
-	var next := scene.instantiate()
-	next.save_path = save_path
-	next._resume_data = state
-	next.get_node("SeaFloor").voyage = state
-	var tree := get_tree()
-	var error := tree.change_scene_to_node(next)
-	if error == OK:
-		tree.paused = false
-	else:
-		next.free()
-	return error
+	if voyages.current == 0:
+		return ERR_DOES_NOT_EXIST
+	return VoyageFlow.embark(get_tree(), load(scene_file_path), voyages.root, voyages.current)
+
+
+func _tick_autosave(delta: float) -> void:
+	if get_tree().paused or player.is_dead:
+		return
+	elapsed += delta
+	_since_save += delta
+	if _since_save < AUTOSAVE_SECONDS or player.is_boarding:
+		return
+	# Wait for a safe moment before interrupting an open container or chart.
+	if voyages.current == 0 and player._is_any_menu_open() and voyages.first_free() == 0:
+		_since_save = AUTOSAVE_SECONDS - 1.0
+		return
+	var result := save_voyage()
+	if result == ERR_ALREADY_IN_USE:
+		_since_save = 0.0
+		player._open_pause_menu()
+		player.pause_main_buttons.get_node("Voyage").choose_replacement()
+	elif result != OK:
+		_since_save = AUTOSAVE_SECONDS - 30.0
+		player._show_feedback("Falha ao salvar. Nova tentativa em 30 s.")
 
 
 func _ready() -> void:
@@ -72,9 +90,8 @@ func _ready() -> void:
 	call_deferred("_spawn_initial_fish_population")
 	if _resume_data.is_empty():
 		call_deferred("_spawn_sharks")
-		if FileAccess.file_exists(save_path) or FileAccess.file_exists(save_path + ".bak"):
-			player._show_feedback("Partida salva disponível · [Esc] Carregar partida")
 	else:
+		elapsed = _resume_data.get("elapsed", 0.0)
 		VoyageState.restore(self, _resume_data)
 		_resume_data = {}
 
@@ -95,6 +112,7 @@ func _process(delta: float) -> void:
 
 	_process_wood_spawner(delta)
 	_process_fish_spawner(delta)
+	_tick_autosave(delta)
 
 
 func _spawn_sharks() -> void:

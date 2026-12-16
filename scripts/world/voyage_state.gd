@@ -140,11 +140,9 @@ static func _restore_player(player, data: Dictionary) -> void:
 		player.hotbar[i] = id if player.inventory.get(id, 0) > 0 else ""
 	player.selected_hotbar_slot = clampi(int(data.slot), 0, player.hotbar.size() - 1)
 	player._at_helm = data.helm and player.raft.helm.installed
-	player.sens_slider.value = data.sens
-	player.fov_slider.value = data.fov
-	var preset := clampi(int(data.preset), 0, 2)
-	player.pause_options_box.get_node("Graphics").select(preset)
-	player._on_graphics_changed(preset)
+	# Old saves still supply the defaults until the user saves general preferences.
+	if not player.pause_options_box.has_profile:
+		player.pause_options_box.apply_general(data.sens, data.fov, int(data.preset))
 	player._update_water_state()
 	player._refresh_items()
 

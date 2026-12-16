@@ -86,5 +86,17 @@ func _run() -> void:
 	_check(_point(right, "Palm").distance_to(player.right_hand.global_position) < 0.001, "soltar a vara")
 	_check(_point(left, "Palm").distance_to(player.left_hand.global_position) < 0.001, "pulso do relógio")
 	_check(not arms._posed, "reposição das mangas")
+	player.add_wood(1)
+	player._select_hotbar_slot(player.hotbar.find("wood"))
+	var plank: MeshInstance3D = player.held_wood.get_child(0)
+	for swimming: bool in [false, true]:
+		player.is_swimming = swimming
+		player._animate_first_person_hands(0.50)
+		hand = right.get_bone_global_pose(right.find_bone("Palm")) * rest.affine_inverse()
+		var contact := plank.to_local(right.to_global(hand * Hands.GRIP_OFFSET))
+		_check(plank.is_visible_in_tree() and plank.get_aabb().has_point(contact), "tábua encaixada na palma")
+		var across := plank.global_basis.z.normalized()
+		var fingers := _point(right, "Digit3A") - _point(right, "Digit0A")
+		_check(absf(across.dot(fingers.normalized())) > 0.98, "comprimento da madeira atravessa a mão")
 	print("Braços — %d verificações, %d falhas" % [checks, failures])
 	quit(1 if failures else 0)

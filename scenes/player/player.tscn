@@ -1,4 +1,4 @@
-[gd_scene load_steps=20 format=3 uid="uid://c8q2x4v9p1k3m"]
+[gd_scene load_steps=22 format=3 uid="uid://c8q2x4v9p1k3m"]
 
 [ext_resource type="Script" path="res://scripts/player/player.gd" id="1_player_script"]
 [ext_resource type="Script" path="res://scripts/ui/status_bars.gd" id="2_status_bars"]
@@ -15,7 +15,10 @@
 [ext_resource type="Script" path="res://scripts/ui/survival_overlay.gd" id="11_overlay"]
 [ext_resource type="Script" path="res://scripts/ui/sea_chart.gd" id="13_sea_chart"]
 [ext_resource type="Script" path="res://scripts/ui/voyage_menu.gd" id="14_voyage"]
-[ext_resource type="Script" path="res://scripts/ui/options_menu.gd" id="15_options"]
+[ext_resource type="PackedScene" path="res://scenes/ui/options_menu.tscn" id="15_options"]
+
+[ext_resource type="PackedScene" path="res://scenes/ui/voyage_picker.tscn" id="16_picker"]
+[ext_resource type="Script" path="res://scripts/ui/save_spinner.gd" id="17_spinner"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
 radius = 0.38
@@ -131,11 +134,12 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.07)
 
 [node name="HeldWood" type="Node3D" parent="Head/Camera3D/FirstPersonRig/RightArm/RightHand"]
 visible = false
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.02, 0.035, -0.055)
+position = Vector3(0, -0.029, -0.058)
+rotation = Vector3(0, 1.5707963, 0)
 
 [node name="WoodPlankMain" type="MeshInstance3D" parent="Head/Camera3D/FirstPersonRig/RightArm/RightHand/HeldWood"]
-position = Vector3(0, 0, -0.08)
-scale = Vector3(0.25, 0.32, 0.25)
+position = Vector3(0, 0, 0.007)
+scale = Vector3(0.136, 0.235, 0.31)
 script = ExtResource("10_part")
 model = &"Driftwood"
 cast_shadow = 0
@@ -586,89 +590,59 @@ custom_minimum_size = Vector2(0, 42)
 layout_mode = 2
 text = "Opções"
 
+[node name="MenuBtn" type="Button" parent="HUD/PauseMenu/Margin/MainButtons"]
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+text = "Menu principal"
+
 [node name="QuitBtn" type="Button" parent="HUD/PauseMenu/Margin/MainButtons"]
 custom_minimum_size = Vector2(0, 42)
 layout_mode = 2
 text = "Fechar Jogo"
 
-[node name="OptionsBox" type="VBoxContainer" parent="HUD/PauseMenu/Margin"]
-script = ExtResource("15_options")
+[node name="OptionsBox" parent="HUD/PauseMenu/Margin" instance=ExtResource("15_options")]
+layout_mode = 2
+
+[node name="VoyagePicker" parent="HUD/PauseMenu/Margin" instance=ExtResource("16_picker")]
+layout_mode = 2
+
+[node name="Leave" type="VBoxContainer" parent="HUD/PauseMenu/Margin"]
 visible = false
 layout_mode = 2
-theme_override_constants/separation = 12
+alignment = 1
+theme_override_constants/separation = 14
 
-[node name="OptTitle" type="Label" parent="HUD/PauseMenu/Margin/OptionsBox"]
+[node name="Question" type="Label" parent="HUD/PauseMenu/Margin/Leave"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 20
-text = "OPÇÕES"
 horizontal_alignment = 1
+theme_override_font_sizes/font_size = 22
+text = "Voltar ao menu principal?"
 
-[node name="Tabs" type="TabBar" parent="HUD/PauseMenu/Margin/OptionsBox"]
+[node name="Warning" type="Label" parent="HUD/PauseMenu/Margin/Leave"]
 layout_mode = 2
-tab_alignment = 1
-theme_override_styles/tab_selected = SubResource("StyleBoxFlat_inventory_tab")
-theme_override_colors/font_selected_color = Color(1, 0.82, 0.5, 1)
-
-[node name="Shortcuts" type="VBoxContainer" parent="HUD/PauseMenu/Margin/OptionsBox"]
-visible = false
-layout_mode = 2
-theme_override_constants/separation = 10
-
-[node name="Scroll" type="ScrollContainer" parent="HUD/PauseMenu/Margin/OptionsBox/Shortcuts"]
-layout_mode = 2
-follow_focus = true
-horizontal_scroll_mode = 0
-
-[node name="Rows" type="VBoxContainer" parent="HUD/PauseMenu/Margin/OptionsBox/Shortcuts/Scroll"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/separation = 5
-
-[node name="Help" type="Label" parent="HUD/PauseMenu/Margin/OptionsBox/Shortcuts"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 14
 horizontal_alignment = 1
 autowrap_mode = 2
+text = "Você perderá o progresso desde o último salvamento."
 
-[node name="Reset" type="Button" parent="HUD/PauseMenu/Margin/OptionsBox/Shortcuts"]
+[node name="Accept" type="Button" parent="HUD/PauseMenu/Margin/Leave"]
 layout_mode = 2
-text = "Restaurar atalhos padrão"
+custom_minimum_size = Vector2(0, 40)
+text = "Voltar ao menu"
 
-[node name="SensLabel" type="Label" parent="HUD/PauseMenu/Margin/OptionsBox"]
+[node name="Cancel" type="Button" parent="HUD/PauseMenu/Margin/Leave"]
 layout_mode = 2
-text = "Sensibilidade do Mouse: 100%"
+custom_minimum_size = Vector2(0, 40)
+text = "Cancelar"
 
-[node name="SensSlider" type="HSlider" parent="HUD/PauseMenu/Margin/OptionsBox"]
-layout_mode = 2
-min_value = 0.0005
-max_value = 0.006
-step = 0.0001
-value = 0.0022
-
-[node name="FovLabel" type="Label" parent="HUD/PauseMenu/Margin/OptionsBox"]
-layout_mode = 2
-text = "Campo de Visão (FOV): 75°"
-
-[node name="FovSlider" type="HSlider" parent="HUD/PauseMenu/Margin/OptionsBox"]
-layout_mode = 2
-min_value = 60.0
-max_value = 105.0
-step = 1.0
-value = 75.0
-
-[node name="Graphics" type="OptionButton" parent="HUD/PauseMenu/Margin/OptionsBox"]
-layout_mode = 2
-tooltip_text = "Ajusta a resolução 3D nesta partida. O modo leve também desliga as sombras do sol e da lua."
-item_count = 3
-selected = 0
-popup/item_0/text = "Gráficos · Completo (100%)"
-popup/item_0/id = 0
-popup/item_1/text = "Gráficos · Equilibrado (75%)"
-popup/item_1/id = 1
-popup/item_2/text = "Gráficos · Leve (60%, sem sombras)"
-popup/item_2/id = 2
-
-[node name="BackBtn" type="Button" parent="HUD/PauseMenu/Margin/OptionsBox"]
-custom_minimum_size = Vector2(0, 38)
-layout_mode = 2
-text = "Voltar"
+[node name="SaveSpinner" type="Control" parent="HUD"]
+visible = false
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -64.0
+offset_top = 16.0
+offset_right = -20.0
+offset_bottom = 60.0
+grow_horizontal = 0
+mouse_filter = 2
+script = ExtResource("17_spinner")

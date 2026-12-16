@@ -1,5 +1,9 @@
 extends VBoxContainer
 
+signal menu_volume_changed(level: float)
+signal general_changed(sensitivity: float, fov: float, preset: int)
+
+const PROFILE := "user://opcoes.cfg"
 const Bindings := preload("res://scripts/player/control_bindings.gd")
 const LABELS := {
 	"sprint": "Correr / nadar rápido", "move_forward": "Avançar", "move_backward": "Recuar",
@@ -13,6 +17,9 @@ const HELP := "Clique em um atalho e pressione uma tecla ou um botão do mouse."
 const GOLD := Color("ffcf7e")
 const CYAN := Color("8ad3df")
 
+var profile_path := PROFILE
+var has_profile := false
+var _dirty := false
 var bindings: Bindings
 var _buttons := {}
 var _mode: Button
@@ -28,16 +35,23 @@ var _conflict := 0
 
 func _ready() -> void:
 	set_process_input(false)
+	$SensSlider.value_changed.connect(_adjust)
+	$FovSlider.value_changed.connect(_adjust)
+	$Volume.value_changed.connect(_set_volume)
+	$Graphics.item_selected.connect(_select_graphics)
 	tabs.add_tab("Geral")
 	tabs.add_tab("Atalhos")
 	tabs.tab_changed.connect(_show_tab)
 	$Shortcuts/Reset.pressed.connect(_restore)
 	visibility_changed.connect(_on_visibility)
-	get_viewport().size_changed.connect(_fit)
+	get_viewport().size_changed.connect(fit_panel)
 
 
 func setup(settings: Bindings) -> void:
 	bindings = settings
+	_load_profile()
+	if not has_profile:
+		_update_general()
 	for action: String in Bindings.DEFAULTS:
 		if SECTIONS.has(action):
 			var section := Label.new()
@@ -48,6 +62,71 @@ func setup(settings: Bindings) -> void:
 			_scroll.get_child(0).add_child(section)
 		_add_row(action)
 	_refresh()
+
+
+func _load_profile() -> void:
+	var config := ConfigFile.new()
+	if config.load(profile_path) == OK:
+		var level = config.get_value("audio", "menu", 45.0)
+		if level is float and is_finite(level):
+			$Volume.set_value_no_signal(level)
+			_update_volume()
+		var sens = config.get_value("video", "sensitivity", 0.0022)
+		var fov = config.get_value("video", "fov", 75.0)
+		var preset = config.get_value("video", "preset", 0)
+		if sens is float and fov is float and preset is int and is_finite(sens) and is_finite(fov):
+			has_profile = true
+			apply_general(sens, fov, preset)
+
+
+func apply_general(sens: float, fov: float, preset: int) -> void:
+	$SensSlider.set_value_no_signal(sens)
+	$FovSlider.set_value_no_signal(fov)
+	$Graphics.select(clampi(preset, 0, $Graphics.item_count - 1))
+	_update_general()
+
+
+func _set_volume(_value: float) -> void:
+	_dirty = true
+	_update_volume()
+
+
+func _update_volume() -> void:
+	$VolumeLabel.text = "Som do menu   %d%%" % roundi($Volume.value)
+	menu_volume_changed.emit($Volume.ratio)
+
+
+func _select_graphics(preset: int) -> void:
+	$Graphics.select(preset)
+	_adjust()
+
+
+func _adjust(_value := 0.0) -> void:
+	_dirty = true
+	_update_general()
+
+
+func _update_general() -> void:
+	var sens: float = $SensSlider.value
+	var fov: float = $FovSlider.value
+	$SensLabel.text = "Sensibilidade do mouse   %d%%" % roundi(sens * 100.0 / 0.0022)
+	$FovLabel.text = "Campo de visão   %d°" % roundi(fov)
+	general_changed.emit(sens, fov, $Graphics.selected)
+
+
+func save_profile() -> void:
+	if not _dirty:
+		return
+	var config := ConfigFile.new()
+	config.set_value("audio", "menu", $Volume.value)
+	config.set_value("video", "sensitivity", $SensSlider.value)
+	config.set_value("video", "fov", $FovSlider.value)
+	config.set_value("video", "preset", $Graphics.selected)
+	if config.save(profile_path) == OK:
+		_dirty = false
+		has_profile = true
+	else:
+		push_warning("Não foi possível salvar as opções gerais.")
 
 
 func _title(action: String) -> String:
@@ -164,23 +243,24 @@ func _input(event: InputEvent) -> void:
 
 func _on_visibility() -> void:
 	if not is_visible_in_tree():
+		save_profile()
 		tabs.current_tab = 0
 		if not _action.is_empty():
 			_refresh()
-	_fit()
+	fit_panel()
 
 
 func _show_tab(index: int) -> void:
-	for node: Control in [$SensLabel, $SensSlider, $FovLabel, $FovSlider, $Graphics]:
+	for node: Control in [$SensLabel, $SensSlider, $FovLabel, $FovSlider, $VolumeLabel, $Volume, $Graphics]:
 		node.visible = index == 0
 	$Shortcuts.visible = index == 1
 	if index == 1:
 		_scroll.scroll_vertical = 0
 		_refresh()
-	_fit()
+	fit_panel()
 
 
-func _fit() -> void:
+func fit_panel() -> void:
 	var view := get_viewport_rect().size
 	_scroll.custom_minimum_size = Vector2(clampf(view.x - 86, 560, 610), clampf(view.y - 292, 100, 392))
 	# PanelContainer grows around the center, but needs to shrink after closing the list.
@@ -188,5 +268,11 @@ func _fit() -> void:
 
 
 func _center_panel() -> void:
+	# A scene change may detach the panel before this deferred resize.
+	if not is_inside_tree():
+		return
 	_panel.reset_size()
-	_panel.position = ((get_viewport_rect().size - _panel.size) * 0.5).round()
+	var view := get_viewport_rect().size
+	var factor := minf(1.0, minf((view.x - 16) / _panel.size.x, (view.y - 16) / _panel.size.y))
+	_panel.scale = Vector2.ONE * maxf(0.1, factor)
+	_panel.position = ((view - _panel.size * _panel.scale) * 0.5).round()

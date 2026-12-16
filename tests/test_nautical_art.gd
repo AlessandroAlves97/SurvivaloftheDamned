@@ -2,6 +2,7 @@ extends SceneTree
 ## godot --headless --path . --fixed-fps 60 --script res://tests/test_nautical_art.gd
 
 const Catalog := preload("res://scripts/items/item_catalog.gd")
+const Deck := preload("res://scripts/structures/raft_details.gd")
 const Chest := preload("res://scenes/structures/storage_chest.tscn")
 var failures := 0
 var checks := 0
@@ -41,6 +42,15 @@ func _run() -> void:
 	for id in ["campfire", "bed", "deck_tile"]:
 		preview.display(id, true, raft.TILE_SIZE)
 		_check(preview.mesh != null and not preview.get_node("Cover").visible, "prévia de " + id)
+	var ghost: ShaderMaterial = preview.material_override
+	var boards := Deck.deck_mesh(raft.TILE_SIZE, 1)
+	_check(preview.mesh == boards and ghost.get_shader_parameter("deck"), "prévia com as tábuas do módulo")
+	_check(ghost.render_priority > 0 and ghost.get_shader_parameter("allowed"), "encaixe livre sobre o oceano transparente")
+	preview.display("deck_tile", false, raft.TILE_SIZE)
+	_check(preview.mesh == boards and preview.material_override == ghost and not ghost.get_shader_parameter("allowed"), "encaixe bloqueado mantém as tábuas translúcidas")
+	_check(not preview.get_children().any(func(node): return node is MeshInstance3D and node.visible), "sem moldura nem símbolos sobre o módulo bloqueado")
+	preview.display("chest", true, 0.96)
+	_check(not ghost.get_shader_parameter("deck") and ghost.get_shader_parameter("allowed"), "volta à prévia do baú sem deslocamento")
 	preview.hide()
 	for id: String in Catalog.ITEMS:
 		var icon: Texture2D = Catalog.ITEMS[id].icon

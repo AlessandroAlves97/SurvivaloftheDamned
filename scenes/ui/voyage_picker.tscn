@@ -1,0 +1,61 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/voyage_picker.gd" id="1_picker"]
+[ext_resource type="Theme" path="res://assets/ui/menu/panel.tres" id="2_theme"]
+[ext_resource type="FontFile" path="res://assets/ui/menu/EBGaramond.ttf" id="3_face"]
+[ext_resource type="Texture2D" path="res://assets/ui/menu/anchor.svg" id="4_anchor"]
+
+[node name="VoyagePicker" type="VBoxContainer"]
+visible = false
+custom_minimum_size = Vector2(424, 0)
+alignment = 1
+theme = ExtResource("2_theme")
+theme_override_constants/separation = 12
+script = ExtResource("1_picker")
+
+[node name="Heading" type="HBoxContainer" parent="."]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 10
+
+[node name="Anchor" type="TextureRect" parent="Heading"]
+custom_minimum_size = Vector2(36, 36)
+layout_mode = 2
+texture = ExtResource("4_anchor")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Title" type="Label" parent="Heading"]
+layout_mode = 2
+theme_type_variation = &"MenuHeading"
+theme_override_font_sizes/font_size = 24
+text = "Diário de bordo"
+
+[node name="Message" type="Label" parent="."]
+layout_mode = 2
+theme_override_fonts/font = ExtResource("3_face")
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="Rows" type="VBoxContainer" parent="."]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Actions" type="HBoxContainer" parent="."]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Back" type="Button" parent="Actions"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 40)
+text = "Voltar"
+
+[node name="Replace" type="Button" parent="Actions"]
+visible = false
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 40)
+theme_override_colors/font_color = Color(1, 0.63, 0.5, 1)
+text = "Apagar e salvar"

@@ -4,7 +4,9 @@ var checks := 0
 var failures := 0
 var player
 var world
-var path := "user://test_voyage_%d.json" % Time.get_ticks_usec()
+const Slots := preload("res://scripts/world/voyage_slots.gd")
+var folder := "user://test_voyage_%d" % Time.get_ticks_usec()
+var path := Slots.new(folder).path_for(1)
 
 
 func _initialize() -> void:
@@ -45,6 +47,9 @@ func _run() -> void:
 	_check(world.has_method("save_voyage"), "salvamento")
 	if failures == 0:
 		await _play()
+	DirAccess.remove_absolute(path.get_base_dir())
+	DirAccess.remove_absolute(folder.path_join("viagens"))
+	DirAccess.remove_absolute(folder)
 	print("Viagem — %d verificações, %d falhas" % [checks, failures])
 	quit(1 if failures else 0)
 
@@ -80,10 +85,57 @@ func _punch() -> void:
 	player._advance_tool_swing(0.32)
 
 
+func _check_access() -> void:
+	var start: Transform3D = player.global_transform
+	var chest = player.raft.get_node("StarterChest")
+	var center: Vector3 = chest.global_position + Vector3.UP * 0.28
+	player.global_position = chest.global_position + Vector3(0, -2.15, 0.32)
+	_aim(center)
+	_use()
+	_check(not player.chest_menu.visible and not "Abrir baú" in player.interaction_label.text, "convés bloqueia o baú visto de baixo")
+	player._close_all_submenus()
+	player.global_position = chest.global_position + Vector3.BACK * 2.9
+	_aim(center)
+	_use()
+	_check(not player.chest_menu.visible, "sem acesso à distância")
+	player._close_all_submenus()
+	player.global_position = chest.global_position + Vector3.BACK * 1.3
+	_aim(center + Vector3.LEFT * 0.94)
+	_use()
+	_check(not player.chest_menu.visible, "mirar ao lado não abre o baú")
+	player._close_all_submenus()
+	_aim(center)
+	player.rotation.y += PI
+	_use()
+	_check(not player.chest_menu.visible, "revalida a mira ao apertar E")
+	player._close_all_submenus()
+	_aim(center)
+	_use()
+	_check(player.chest_menu.visible, "mira direta e próxima abre o baú")
+	chest.store("wood", 1)
+	player.global_position += Vector3.BACK * 4
+	player._transfer_chest_item("wood", false, true)
+	_check(chest.item_count("wood") == 1 and not player.chest_menu.visible, "afastar-se impede transferência")
+	chest.withdraw("wood", 1)
+	player._close_all_submenus()
+
+	var wreck = world.find_child("Baú do naufrágio", true, false)
+	_check(is_instance_valid(wreck), "baú do naufrágio presente")
+	if wreck:
+		player.global_position = wreck.global_position + Vector3.BACK * 1.15
+		_aim(wreck.global_position + Vector3.UP * 0.27)
+		_use()
+		_check(player.chest_menu.visible and player._active_chest == wreck, "baú submerso visível continua acessível")
+		player._close_all_submenus()
+	player.global_transform = start
+	player.head.rotation.x = 0.0
+
+
 func _play() -> void:
-	world.save_path = path
+	world.voyages = Slots.new(folder)
 	player.set_physics_process(false)
 	player.mouse_sensitivity = 0.0
+	_check_access()
 	_aim(player.camera.global_position + Vector3.UP)
 	_punch()
 	_check(player.health == 100.0, "socar o ar")
@@ -163,7 +215,14 @@ func _play() -> void:
 	var cache_path: NodePath = world.get_path_to(cache)
 	cache.withdraw("compass", 1)
 	var barrel = world.get_node("FloatingDebris/FloatingBarrel")
+	var previous_pose: Transform3D = player.global_transform
+	var previous_pitch: float = player.head.rotation.x
+	player.global_position = barrel.global_position + Vector3.BACK * 1.25
+	player.rotation.y = 0.0
+	player.head.rotation.x = -0.90
 	barrel.interact(player)
+	player.global_transform = previous_pose
+	player.head.rotation.x = previous_pitch
 	raft.mast.repair()
 	raft.helm.install()
 	raft.add_deck_tile(Vector2i(2, 1))

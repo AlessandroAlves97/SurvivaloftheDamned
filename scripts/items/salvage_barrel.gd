@@ -9,6 +9,7 @@ const Meshes := preload("res://scripts/items/survival_meshes.gd")
 
 func _ready() -> void:
 	add_to_group("interactable")
+	add_to_group("loot_container")
 	add_to_group("hard_wood")
 	Meshes.collision_box(self, Vector3(0.8, 0.8, 1.0), 0.0)
 	Art.attach(self, &"Barrel")
@@ -27,6 +28,6 @@ func get_interaction_prompt() -> String:
 
 
 func interact(player: Node) -> void:
-	if not is_queued_for_deletion():
+	if not is_queued_for_deletion() and player.can_access_container(self):
 		player.receive_resources({"wood": 1, "fiber": 1}, "Barril recuperado  ·  +1 madeira   +1 fibra")
 		queue_free()

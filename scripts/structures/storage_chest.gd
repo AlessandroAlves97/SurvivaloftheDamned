@@ -14,6 +14,7 @@ func _ready() -> void:
 	_axe_hits_left = STARTER_AXE_HITS if is_starter else CHEST_AXE_HITS
 	add_to_group("interactable")
 	add_to_group("storage_chest")
+	add_to_group("loot_container")
 
 
 func get_interaction_prompt() -> String:

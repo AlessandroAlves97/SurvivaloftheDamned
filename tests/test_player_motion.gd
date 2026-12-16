@@ -114,6 +114,9 @@ func _food() -> void:
 	_check(player._held_fruit.visible and player._get_equipped_item() == "banana", "segura a próxima banana")
 	var chest = player.raft.get_node("StarterChest")
 	chest.store("compass", 1)
+	player.global_position = chest.global_position + Vector3.BACK * 1.30
+	player.rotation.y = 0.0
+	player.head.rotation.x = -0.78
 	player.open_chest_ui(chest)
 	player._transfer_chest_item("compass", false, true)
 	_check(player.hotbar[0] == "compass" and player.selected_hotbar_slot == 1, "saque preenche a vaga sem mudar de seleção")

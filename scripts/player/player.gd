@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 const ControlBindings := preload("res://scripts/player/control_bindings.gd")
+const VoyageFlow := preload("res://scripts/world/voyage_flow.gd")
 const OptionsMenu := preload("res://scripts/ui/options_menu.gd")
 const STORAGE_CHEST_SCENE := preload("res://scenes/structures/storage_chest.tscn")
 const SurvivalOverlay := preload("res://scripts/ui/survival_overlay.gd")
@@ -44,6 +45,7 @@ const HOTBAR_SIZE: int = 6
 const BOARDING_SECONDS: float = 0.90
 const PUNCH_TIMING := Vector3(0.51, 0.13, 0.22)
 const TOOL_REACH := 3.1
+const CONTAINER_REACH := 2.25
 # Total duration, end of the windup, and moment of contact, in seconds.
 const TOOL_SWINGS: Dictionary[String, Vector3] = {"axe": Vector3(0.57, 0.17, 0.29), "pickaxe": Vector3(0.70, 0.22, 0.35)}
 const WEAPON_SWINGS: Dictionary[String, Vector3] = {
@@ -166,6 +168,7 @@ var _current_interactable: Node = null
 var _active_chest: StorageChest = null
 var _feedback_timer: float = 0.0
 var _poison_timer: float = 0.0
+var _closing_game := false
 var _urchin_check_timer: float = 0.0
 
 @onready var head: Node3D = $Head
@@ -204,15 +207,13 @@ var _urchin_check_timer: float = 0.0
 @onready var chest_menu: ChestMenu = $HUD/ChestMenu
 
 @onready var pause_menu: PanelContainer = $HUD/PauseMenu
+@onready var voyage_picker := $HUD/PauseMenu/Margin/VoyagePicker
 @onready var pause_main_buttons: VBoxContainer = $HUD/PauseMenu/Margin/MainButtons
 @onready var pause_options_box: OptionsMenu = $HUD/PauseMenu/Margin/OptionsBox
 @onready var resume_btn: Button = $HUD/PauseMenu/Margin/MainButtons/ResumeBtn
 @onready var options_btn: Button = $HUD/PauseMenu/Margin/MainButtons/OptionsBtn
 @onready var quit_btn: Button = $HUD/PauseMenu/Margin/MainButtons/QuitBtn
-@onready var sens_label: Label = $HUD/PauseMenu/Margin/OptionsBox/SensLabel
-@onready var sens_slider: HSlider = $HUD/PauseMenu/Margin/OptionsBox/SensSlider
-@onready var fov_label: Label = $HUD/PauseMenu/Margin/OptionsBox/FovLabel
-@onready var fov_slider: HSlider = $HUD/PauseMenu/Margin/OptionsBox/FovSlider
+@onready var leave_box: VBoxContainer = $HUD/PauseMenu/Margin/Leave
 @onready var back_btn: Button = $HUD/PauseMenu/Margin/OptionsBox/BackBtn
 
 
@@ -226,9 +227,11 @@ func _ready() -> void:
 	add_child(_fishing)
 	_fishing.message.connect(_show_feedback)
 	_fishing.caught.connect(_on_fish_caught)
+	interaction_ray.add_exception(self)
 	punch_ray.add_exception(self)
 	fruit_ray.add_exception(self)
 	controls.load_settings()
+	pause_options_box.general_changed.connect(_apply_general)
 	pause_options_box.setup(controls)
 	controls.changed.connect(_on_controls_changed)
 	_build_held_fish_model()
@@ -302,11 +305,11 @@ func _connect_ui_signals() -> void:
 	# Pause Menu
 	resume_btn.pressed.connect(_resume_game)
 	options_btn.pressed.connect(_open_options)
-	quit_btn.pressed.connect(_quit_game)
+	quit_btn.pressed.connect(_confirm_leave.bind(true))
 	back_btn.pressed.connect(_close_options)
-	sens_slider.value_changed.connect(_on_sens_changed)
-	fov_slider.value_changed.connect(_on_fov_changed)
-	pause_options_box.get_node("Graphics").item_selected.connect(_on_graphics_changed)
+	pause_main_buttons.get_node("MenuBtn").pressed.connect(_confirm_leave.bind(false))
+	leave_box.get_node("Cancel").pressed.connect(_close_options)
+	leave_box.get_node("Accept").pressed.connect(_leave_game)
 	pause_menu.visibility_changed.connect(_update_hud)
 
 	inventory_menu.hotbar_slot_pressed.connect(_on_hotbar_slot_pressed)
@@ -419,7 +422,9 @@ func _input(event: InputEvent) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") and not is_dead:
-		if pause_options_box.is_visible_in_tree():
+		if voyage_picker.is_visible_in_tree():
+			voyage_picker.back()
+		elif pause_options_box.is_visible_in_tree() or leave_box.is_visible_in_tree():
 			_close_options()
 		elif pause_menu.visible:
 			_resume_game()
@@ -947,13 +952,7 @@ func _animate_first_person_hands(delta: float) -> void:
 	held_axe.visible = show_axe
 	held_pickaxe.visible = show_pickaxe
 
-	if held_wood:
-		held_wood.visible = show_wood
-		if show_wood:
-			# Posiciona a tábua apoiada na palma e inclinada diagonalmente para cima/frente,
-			# ficando claramente visível na tela em uma pegada humana natural
-			held_wood.position = Vector3(-0.025, 0.045, -0.055)
-			held_wood.rotation_degrees = Vector3(46.0, 14.0, 22.0)
+	held_wood.visible = show_wood
 	var food := MealMotion.edible(active_hand_item)
 	_held_fruit.visible = not _meal.bitten() and (Catalog.FRUITS.has(active_hand_item) or SUPPLIES.has(active_hand_item))
 	if _held_fruit.visible and changed_item:
@@ -1028,8 +1027,8 @@ func _animate_first_person_hands(delta: float) -> void:
 			left_hand_rot = Vector3(-8.0 * sweep_wide, 7.0, 18.0 * sweep_wide)
 			left_finger_curl = 4.0
 
-			if show_wood or show_fish or _held_fruit.visible:
-				# Se estiver segurando madeira ou peixe durante o nado, mão direita mantém o item firme junto ao corpo
+			if show_fish or _held_fruit.visible:
+				# Se estiver segurando alimento durante o nado, mão direita mantém o item firme junto ao corpo
 				right_target_pos = Vector3(0.24, -0.22 + vertical_wave * 0.015 + dip_offset, -0.27)
 				right_target_rot = Vector3(26.0, 44.0, -18.0)
 				right_hand_rot = Vector3(10.0, 12.0, -18.0)
@@ -1049,7 +1048,7 @@ func _animate_first_person_hands(delta: float) -> void:
 			left_hand_rot = Vector3(4.0, 3.0, 16.0 * scull_c)
 			left_finger_curl = -4.0
 
-			if show_wood or show_fish or _held_fruit.visible:
+			if show_fish or _held_fruit.visible:
 				right_target_pos = Vector3(0.24, -0.21 + scull_c * 0.01 + dip_offset, -0.27)
 				right_target_rot = Vector3(28.0, 44.0, -18.0)
 				right_hand_rot = Vector3(10.0, 12.0, -18.0)
@@ -1092,8 +1091,8 @@ func _animate_first_person_hands(delta: float) -> void:
 				)
 				right_hand_rot = Vector3(windup * 22.0 - follow * 35.0, 10.0, -10.0)
 			right_finger_curl = -44.0
-		elif show_wood or show_fish or _held_fruit.visible:
-			# Mão direita traz a tábua de madeira ou o peixe para uma posição visível e ergonômica à frente/direita;
+		elif show_fish or _held_fruit.visible:
+			# Mão direita traz o alimento para uma posição visível e ergonômica à frente/direita;
 			# dedos fecham ao redor do item e mão esquerda acompanha relaxada no canto inferior
 			right_target_pos = Vector3(0.24 + bob_c * 0.01, -0.21 + absf(bob_s) * 0.014 + idle_y + dip_offset, -0.27 - bob_s * 0.012)
 			right_target_rot = Vector3(28.0 + bob_s * 3.5, 44.0, -18.0)
@@ -1165,7 +1164,14 @@ func _animate_first_person_hands(delta: float) -> void:
 		right_hand_rot = Vector3(-12.0, -6.0, 6.0)
 		right_finger_curl = -49.0
 
-	if food or SUPPLIES.has(equipped):
+	if show_wood:
+		var step := sin(_walk_bob_cycle) * minf(1.0, horiz_speed / walk_speed)
+		var sway := sin(_swim_stroke_cycle) if is_swimming else step
+		right_target_pos = Vector3(0.36 + 0.006 * sway, -0.236 + idle_y + dip_offset + absf(sway) * 0.012, -0.34)
+		right_target_rot = Vector3(20 + 2.0 * sway, 31, -79)
+		right_hand_rot = Vector3(-4, -7, -21)
+		right_finger_curl = -43.0
+	elif food or SUPPLIES.has(equipped):
 		var lift := _meal.lift()
 		var arc := sin(lift * PI)
 		var bite := smoothstep(0.39, 0.49, _meal.elapsed) * (1.0 - smoothstep(0.49, 0.60, _meal.elapsed))
@@ -1259,7 +1265,7 @@ func _animate_first_person_hands(delta: float) -> void:
 	if right_fingers:
 		right_fingers.rotation_degrees.x = lerpf(right_fingers.rotation_degrees.x, right_finger_curl, blend)
 
-	if food or show_axe or show_pickaxe or _swinging_tool == "punch" or _stride.weight > 0.0:
+	if show_wood or food or show_axe or show_pickaxe or _swinging_tool == "punch" or _stride.weight > 0.0:
 		first_person_rig.fit_sleeve(1, camera.global_position, camera.global_basis)
 	if _stride.weight > 0.0:
 		first_person_rig.fit_sleeve(0, camera.global_position, camera.global_basis)
@@ -1279,7 +1285,7 @@ func _animate_first_person_hands(delta: float) -> void:
 		handle = held_pickaxe
 	elif _rod.visible:
 		handle = _rod
-	first_person_rig.flex_digits(handle, _held_fruit.visible and food)
+	first_person_rig.flex_digits(handle, show_wood or (_held_fruit.visible and food))
 
 
 func _update_placement_preview() -> void:
@@ -1384,6 +1390,19 @@ func _aimed_fruit() -> FruitTarget:
 	return fruit
 
 
+# Check the first solid surface under the crosshair, including the deck and walls.
+func _container_in_sight(target: Node3D) -> bool:
+	return is_instance_valid(target) and target.is_visible_in_tree() and not target.is_queued_for_deletion() \
+		and interaction_ray.get_collider() == target \
+		and camera.global_position.distance_squared_to(interaction_ray.get_collision_point()) <= CONTAINER_REACH * CONTAINER_REACH
+
+
+func can_access_container(target: Node3D) -> bool:
+	# The mouse or the raft may have moved since the last physics tick.
+	interaction_ray.force_raycast_update()
+	return _container_in_sight(target)
+
+
 func _update_interaction_target() -> void:
 	interaction_label.text = ControlBindings.prompt(_find_interaction())
 
@@ -1412,7 +1431,8 @@ func _find_interaction() -> String:
 	if interaction_ray and interaction_ray.is_colliding():
 		var col: Object = interaction_ray.get_collider()
 		if col is Node and not col.is_queued_for_deletion() and (col.is_in_group("interactable") or col.is_in_group("island_resource")):
-			_current_interactable = col as Node
+			if not col.is_in_group("loot_container") or _container_in_sight(col):
+				_current_interactable = col as Node
 
 	# Fallback de proximidade para facilitar pegar madeiras nas ondas e peixes em movimento
 	if not _current_interactable:
@@ -1420,6 +1440,8 @@ func _find_interaction() -> String:
 		var cam_forward: Vector3 = -camera.global_transform.basis.z
 		var best_score: float = 0.62
 		for item in get_tree().get_nodes_in_group("interactable"):
+			if item.is_in_group("loot_container"):
+				continue
 			if item is Node3D and not item.is_queued_for_deletion():
 				var max_dist: float = 3.8 if item.is_in_group("fish") else 3.4
 				var dist: float = cam_pos.distance_to(item.global_position)
@@ -1432,6 +1454,8 @@ func _find_interaction() -> String:
 
 	var tool_target: Node = _get_tool_target(equipped) if TOOL_SWINGS.has(equipped) else null
 	if tool_target:
+		if tool_target is StorageChest and tool_target != _current_interactable:
+			return "[Clique Esq.] Quebrar baú"
 		return tool_target.get_tool_prompt()
 	elif raft and _current_interactable == raft.helm and not _can_use_helm():
 		return "Fique entre a roda e a popa, olhando para a proa"
@@ -1672,8 +1696,7 @@ func _craft_item(item_id: String) -> void:
 	var ingredients: Dictionary = Catalog.RECIPES[item_id]
 	for ingredient: String in ingredients:
 		_debit_item(ingredient, int(ingredients[ingredient]))
-	inventory[item_id] = int(inventory.get(item_id, 0)) + 1
-	_refresh_items()
+	_add_item(item_id, 1)
 	inventory_menu.show_crafted_feedback()
 
 
@@ -1682,6 +1705,8 @@ func _craft_item(item_id: String) -> void:
 ## ==========================================
 
 func open_chest_ui(chest: StorageChest) -> void:
+	if not can_access_container(chest):
+		return
 	_cancel_sprint()
 	_swinging_tool = ""
 	_active_chest = chest
@@ -1699,6 +1724,9 @@ func _refresh_chest_ui() -> void:
 
 func _transfer_chest_item(item_id: String, deposit: bool, whole_stack: bool) -> void:
 	if not chest_menu.visible or not is_instance_valid(_active_chest) or not Catalog.ITEMS.has(item_id):
+		return
+	if not can_access_container(_active_chest):
+		_close_all_submenus()
 		return
 	if deposit:
 		var owned: int = int(inventory.get(item_id, 0))
@@ -1736,6 +1764,7 @@ func _open_pause_menu() -> void:
 	inventory_menu.visible = false
 	chest_menu.visible = false
 	pause_main_buttons.visible = true
+	leave_box.hide()
 	pause_options_box.visible = false
 	pause_menu.visible = true
 	get_tree().paused = true
@@ -1756,23 +1785,15 @@ func _open_options() -> void:
 
 
 func _close_options() -> void:
-	pause_options_box.visible = false
-	pause_main_buttons.visible = true
+	pause_options_box.hide()
+	leave_box.hide()
+	pause_main_buttons.show()
+	pause_options_box.fit_panel()
 
 
-func _on_sens_changed(val: float) -> void:
-	mouse_sensitivity = val
-	var pct: int = int(round((val / 0.0022) * 100.0))
-	sens_label.text = "Sensibilidade do Mouse: %d%%" % pct
-
-
-func _on_fov_changed(val: float) -> void:
-	if camera:
-		camera.fov = val
-	fov_label.text = "Campo de Visão (FOV): %d°" % int(round(val))
-
-
-func _on_graphics_changed(preset: int) -> void:
+func _apply_general(sensitivity: float, fov: float, preset: int) -> void:
+	mouse_sensitivity = sensitivity
+	camera.fov = fov
 	const SCALES: Array[float] = [1.0, 0.75, 0.60]
 	get_viewport().scaling_3d_scale = SCALES[preset]
 	if day_night:
@@ -1780,8 +1801,22 @@ func _on_graphics_changed(preset: int) -> void:
 		day_night.advance(0.0)
 
 
-func _quit_game() -> void:
-	get_tree().quit()
+func _confirm_leave(close_game: bool) -> void:
+	_closing_game = close_game
+	leave_box.get_node("Question").text = "Fechar o jogo?" if close_game else "Voltar ao menu principal?"
+	leave_box.get_node("Warning").text = "Você perderá todo o progresso que ainda não salvou."
+	leave_box.get_node("Accept").text = "Fechar o jogo" if close_game else "Voltar ao menu"
+	pause_main_buttons.hide()
+	leave_box.show()
+	leave_box.get_node("Cancel").grab_focus()
+	pause_options_box.fit_panel()
+
+
+func _leave_game() -> void:
+	if _closing_game:
+		get_tree().quit()
+	elif VoyageFlow.main_menu(get_tree(), get_tree().current_scene.voyages.root) != OK:
+		leave_box.get_node("Warning").text = "Não foi possível abrir o menu. Sua partida continua pausada."
 
 
 func _is_any_menu_open() -> bool:

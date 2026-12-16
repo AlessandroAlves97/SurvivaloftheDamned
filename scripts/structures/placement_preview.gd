@@ -14,6 +14,8 @@ var _clasp: MeshInstance3D
 
 func _ready() -> void:
 	_ghost.shader = PREVIEW
+	# Draw after the transparent ocean, with depth testing against solid objects.
+	_ghost.render_priority = 8
 	material_override = _ghost
 	_cover = Art.attach(self, &"Cover")
 	_clasp = Art.attach(self, &"Clasp")
@@ -25,7 +27,9 @@ func _ready() -> void:
 func display(item: String, allowed: bool, width: float) -> void:
 	if _item != item:
 		_item = item
-		mesh = Deck.deck_mesh(width, 1) if item == "deck_tile" else Art.mesh(MODELS[item])
+		var deck := item == "deck_tile"
+		_ghost.set_shader_parameter("deck", deck)
+		mesh = Deck.deck_mesh(width, 1) if deck else Art.mesh(MODELS[item])
 		_cover.visible = item == "chest"
 		_clasp.visible = item == "chest"
 	if _valid != allowed:

@@ -72,6 +72,9 @@ func _run() -> void:
 	_check(terrain.get_child_count() == 25, "os acampamentos ficam fora dos blocos de terreno")
 	var chest = current_scene.sea_floor.get_node("CastawayCamps/CastawayCamp1/IslandChest")
 	_check(chest.item_count("compass") == 1, "primeiro acampamento garante a bússola")
+	player.global_position = chest.global_position + Vector3.BACK * 1.30
+	player.rotation.y = 0.0
+	player.head.rotation.x = -0.78
 	chest.interact(player)
 	_check(not player.get_node("HUD/HotBarPanel").visible, "baú ocupa a tela sem cobrir a barra")
 	player._transfer_chest_item("compass", false, true)
@@ -91,6 +94,9 @@ func _run() -> void:
 	player._animate_first_person_hands(0.1)
 	_check(instruments.compass.visible, "a bússola equipada continua visível no timão")
 	player._at_helm = false
+	player.global_position = chest.global_position + Vector3.BACK * 1.30
+	player.rotation.y = 0.0
+	player.head.rotation.x = -0.78
 	chest.interact(player)
 	player._transfer_chest_item("compass", true, true)
 	player._close_all_submenus()

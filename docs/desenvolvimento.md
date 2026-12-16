@@ -2,22 +2,22 @@
 
 ## Ambiente local
 
-Use a edição Standard da Godot 4.7.2 e abra `project.godot`. A cena que inicia a partida é [`main_world.tscn`](../scenes/world/main_world.tscn). O projeto usa GDScript, o renderizador Compatibility e a física Jolt. O jogo usa os modelos e as texturas incluídos em `assets/`.
+Use a edição Standard da Godot 4.7.2 e abra `project.godot`. **F5** abre [`main_menu.tscn`](../scenes/ui/main_menu.tscn). Para testar o mundo diretamente, abra [`main_world.tscn`](../scenes/world/main_world.tscn) e pressione **F6**. O projeto usa GDScript, o renderizador Compatibility e a física Jolt. O jogo usa os modelos e as texturas incluídos em `assets/`.
 
 Ao executar pela linha de comando a partir da raiz, use o caminho do binário da Godot ou o comando `godot` se ele estiver no PATH. No Windows, prefira a edição do executável com sufixo `_console.exe` para ver o log.
 
 ```bash
 godot --headless --path . --import
-godot --headless --path . --quit-after 180
+godot --headless --path . --fixed-fps 60 --quit-after 280
 ```
 
-O primeiro comando importa os recursos de um clone limpo. O segundo abre a cena principal e encerra após 180 quadros. Para verificar shaders e interação, rode também pelo editor com **F5**.
+O primeiro comando importa os recursos de um clone limpo. O projeto usa `editor/import/use_multiple_threads=false` para evitar um encerramento intermitente da Godot 4.7.2 no Windows durante a primeira importação das fontes e do áudio do menu. Essa opção só afeta a importação no editor. O segundo percorre a abertura e encerra após 280 quadros. Para verificar shaders e interação, rode também pelo editor com **F5**.
 
 Versione as cenas, scripts, recursos de origem e os arquivos `.uid` e `.import` associados. O cache local `.godot/` é recriado na importação.
 
 ## Testes de integração
 
-Após a importação, execute na raiz do projeto com Godot 4.7.2. Os testes usam a cena principal e dispensam plugins.
+Após a importação, execute na raiz do projeto com Godot 4.7.2. Os testes dispensam plugins.
 
 ```bash
 godot --headless --path . --fixed-fps 60 --script res://tests/test_expedition.gd
@@ -30,17 +30,20 @@ godot --headless --path . --fixed-fps 60 --script res://tests/test_chart.gd
 godot --headless --path . --fixed-fps 60 --script res://tests/test_voyage.gd
 godot --headless --path . --fixed-fps 60 --script res://tests/test_player_motion.gd
 godot --headless --path . --fixed-fps 60 --script res://tests/test_controls.gd
+godot --headless --path . --fixed-fps 60 --script res://tests/test_main_menu.gd
+godot --headless --path . --fixed-fps 60 --script res://tests/test_voyage_slots.gd
 ```
 
 O primeiro cobre o barril, o ciclo de luz, os pontos de embarque e renascimento, a pesca, a pausa e as opções gráficas. O segundo simula teclado e mouse para validar inventário, barra rápida, receitas, consumo e perda de itens. O terceiro confere o relógio, os rumos da bússola, o saque e a persistência dos baús entre visitas, além das malhas marinhas e da escala do tubarão. O quarto exercita queda e consumo de frutas, plantio, recarga de terreno, bloqueio por construções e renovação em outro trecho da ilha. O quinto valida os ícones, os baús, as prévias de construção, as bordas da jangada, a vela, o timão e a cena de comparação. O sexto verifica a articulação das mãos, a distância entre os dedos durante o nado, o apoio ao subir, a pegada do remo e da vara e a volta ao repouso. O sétimo cobre a carta, as marcas, os controles, a troca de regiões e o encaixe da cama no convés reduzido. O oitavo testa espaços vazios, soco, colheita por mira, restauração do mundo, pilotagem e recuperação da gravação anterior em um arquivo exclusivo para teste. O nono testa a pausa visual, a altura sob obstáculos, a corrida, o nado rápido, a distribuição das pilhas e o consumo na hora da mordida. Também confere o alinhamento do punho e a orientação da palma com cada fruta.
 
-O décimo testa a captura de teclas e botões do mouse, os dois modos de corrida em terra e na água, a perda de foco, as trocas de atalhos, as dicas e a persistência em um arquivo temporário. Rode os testes de inventário, colheita, carta, movimento, viagem e atalhos também sem `--headless` para conferir a captura do mouse. Confira a contagem de falhas e eventuais erros no log. Os shaders precisam ser conferidos também no modo gráfico.
+O décimo testa a captura de teclas e botões do mouse, os dois modos de corrida em terra e na água, a perda de foco, as trocas de atalhos, as dicas e a persistência em um arquivo temporário. O teste do menu principal simula teclado e mouse, alterna entre as cenas, guarda preferências e recupera uma viagem pela cópia de segurança. O teste de múltiplas viagens confere a importação, o salvamento automático, a troca de vaga, o cancelamento e a recuperação após interrupção. Rode os testes de inventário, colheita, carta, movimento, viagem, múltiplas viagens, atalhos e menu principal também sem `--headless` para conferir a captura do mouse. Confira a contagem de falhas e eventuais erros no log. Os shaders precisam ser conferidos também no modo gráfico.
 
 ## Onde editar
 
 | Área | Arquivos principais |
 | --- | --- |
-| Cena principal, atmosfera, peixes e detritos | [`main_world.tscn`](../scenes/world/main_world.tscn), [`ocean_environment.gd`](../scripts/world/ocean_environment.gd), [`day_night_cycle.gd`](../scripts/world/day_night_cycle.gd) |
+| Abertura, opções e troca de cenas | [`main_menu.gd`](../scripts/ui/main_menu.gd), [`options_menu.tscn`](../scenes/ui/options_menu.tscn), [`voyage_flow.gd`](../scripts/world/voyage_flow.gd), [arte e som](arte-abertura.md) |
+| Mundo, atmosfera, peixes e detritos | [`main_world.tscn`](../scenes/world/main_world.tscn), [`ocean_environment.gd`](../scripts/world/ocean_environment.gd), [`day_night_cycle.gd`](../scripts/world/day_night_cycle.gd) |
 | Ondas, flutuação e profundidade da água | [`ocean_surface.gd`](../scripts/world/ocean_surface.gd), [`ocean.gdshader`](../shaders/ocean.gdshader), [`floating_wood.gd`](../scripts/items/floating_wood.gd), [`salvage_barrel.gd`](../scripts/items/salvage_barrel.gd) |
 | Instrumentos, braços e mãos | [`navigation_instruments.gd`](../scripts/items/navigation_instruments.gd), [`first_person_arms.gd`](../scripts/player/first_person_arms.gd), [`hand_meshes.gd`](../scripts/player/hand_meshes.gd) |
 | Atalhos e modo de corrida | [`control_bindings.gd`](../scripts/player/control_bindings.gd), [`options_menu.gd`](../scripts/ui/options_menu.gd), [`player.gd`](../scripts/player/player.gd) |
@@ -71,7 +74,8 @@ O décimo testa a captura de teclas e botões do mouse, os dois modos de corrida
 - Os cinco acampamentos pertencem a `CastawayCamps`. Cada baú recebe água e fibras uma vez por partida. A ilha de centro (46, 99) no plano XZ sempre oferece uma bússola. Os outros quatro baús têm 60% de chance cada. O estado permanece em memória quando a ilha sai da área de carregamento.
 - O relógio acompanha o pulso esquerdo e lê `DayNightCycle.time_of_day`. A bússola ocupa um slot comum. A rosa dos ventos usa a orientação horizontal do personagem com norte em −Z e leste em +X.
 - Os itens e as receitas usam chaves do catálogo. Ao adicionar um item, registre o ícone, o nome e a descrição no catálogo. Para uma receita, registre as chaves e quantidades dos ingredientes no mesmo arquivo.
-- `inventory` registra as quantidades totais. `_credit_pickup()` atribui o atalho em uma vaga livre, e a aba Inventário omite as pilhas já visíveis na barra. O menu de baú permite transferir todas as pilhas.
+- `inventory` registra as quantidades totais. Depois de descontar os ingredientes, a fabricação usa `_credit_pickup()` para atribuir o atalho na primeira vaga livre, como na coleta, e a aba Inventário omite as pilhas já visíveis na barra. O menu de baú permite transferir todas as pilhas.
+- O grupo `loot_container` exige uma colisão direta do `InteractionRay` a até `CONTAINER_REACH` da câmera. Confira tanto a mira quanto a ação de abrir e transferir. O baú do naufrágio permanece acessível sob a água.
 - A movimentação de itens entre inventário e baú usa a quantidade que o destino aceita. A capacidade é medida em unidades. O baú inicial usa a mesma lógica de armazenamento do baú fabricado e tem uma cena derivada própria para o visual e a capacidade.
 - O tubarão-branco veio do Tripo Studio com 6.043 triângulos. O GLB usa textura embutida e mede cerca de 4,60 m, com o focinho em −Z. O material de cada instância anima a cauda, as nadadeiras e a mandíbula.
 - O modelo do baú inicial veio do Tripo Studio. O [GLB incluído](../assets/models/raft/starter_nautical_chest.glb) foi convertido para um formato importável pela versão da Godot usada no projeto.
@@ -84,9 +88,17 @@ O [controle das mãos](../scripts/player/hand_meshes.gd) distribui a rotação p
 
 ### Salvamento da viagem
 
-O [menu de pausa](../scripts/ui/voyage_menu.gd) grava **um espaço manual** em `user://viagem.json`. Abra **Projeto → Abrir pasta de dados do usuário** no editor para localizar o arquivo. O [controle do arquivo](../scripts/world/voyage_file.gd) verifica a versão e o SHA-256 do conteúdo, relê o arquivo temporário e mantém a última gravação válida em `viagem.json.bak`. Testes devem atribuir um caminho exclusivo a `world.save_path`.
+O menu principal e a pausa usam a mesma cena de opções. O jogo grava som e vídeo em `user://opcoes.cfg` ao fechar as opções e os atalhos em `user://controles.cfg`. Viagens antigas fornecem as preferências de vídeo enquanto não houver um perfil geral. Preserve a grafia original de `application/config/name` até migrar a pasta de dados, pois ela determina onde a Godot procura os arquivos do jogador.
 
-O [estado da viagem](../scripts/world/voyage_state.gd) é aplicado em uma nova instância da cena principal. O terreno restaura os registros alterados antes de gerar colisões ao redor da posição salva. A vegetação silvestre usa identificadores da geração determinística. Mudanças na ordem de geração ou nos caminhos dos baús fixos exigem uma migração de versão. A carta comprime páginas de duas componentes por célula. Cardumes e efeitos transitórios são recriados.
+[VoyageSlots](../scripts/world/voyage_slots.gd) administra as pastas `user://viagens/01/` a `user://viagens/04/`. O identificador zero representa uma partida ainda sem vaga. [VoyageFlow](../scripts/world/voyage_flow.gd) passa a vaga escolhida para o mundo ao carregar. Uma partida nova só recebe vaga após gravar com sucesso. Os testes instanciam `Slots.new(pasta_temporaria)` e passam o diretório isolado para cada cena.
+
+O [controle do arquivo](../scripts/world/voyage_file.gd) verifica a versão e o SHA-256 do conteúdo, relê o arquivo temporário e mantém a gravação anterior de cada viagem em `viagem.json.bak`. O campo opcional `elapsed` registra o tempo jogado em segundos e `saved_at` ordena as partidas. Quando encontra o formato antigo em `user://viagem.json`, o jogo copia o arquivo e a reserva disponível para a primeira pasta, verificando os arquivos antes de concluir a importação. Abra **Projeto → Abrir pasta de dados do usuário** no editor para localizar os arquivos.
+
+Quando o jogador confirma a substituição de uma viagem, o jogo valida a nova gravação em uma pasta separada antes de trocar as pastas. Se o jogo fechar durante a troca, a próxima consulta recupera a pasta anterior quando a definitiva estiver ausente. A reserva da viagem descartada não passa para a nova.
+
+O mundo conta 300 segundos de jogo ativo entre gravações. A morte e a pausa suspendem o contador e o embarque adia a gravação. O [indicador de salvamento](../scripts/ui/save_spinner.gd) aparece por 1,35 s após uma gravação bem-sucedida. Em caso de erro de escrita, o jogo avisa e tenta novamente em 30 s. O [Diário de bordo](../scenes/ui/voyage_picker.tscn) apresenta as viagens no menu principal e pede confirmação na pausa quando falta uma vaga.
+
+O [estado da viagem](../scripts/world/voyage_state.gd) é aplicado em uma nova instância de `main_world.tscn`. O terreno restaura os registros alterados antes de gerar colisões ao redor da posição salva. A vegetação silvestre usa identificadores da geração determinística. Mudanças na ordem de geração ou nos caminhos dos baús fixos exigem uma migração de versão. A carta comprime páginas de duas componentes por célula. Cardumes e efeitos transitórios são recriados.
 
 ### Carta náutica
 
@@ -129,7 +141,7 @@ A biblioteca das ilhas guarda as árvores `Palm`, `Banana`, `Apple` e `Canopy`. 
 
 ## Roteiro de teste manual
 
-1. **Partida e retorno à jangada.** Inicie com **F5**, colete madeira flutuante, entre na água e nade em direção a uma borda livre. A subida deve disparar perto do convés.
+1. **Partida e retorno à jangada.** Inicie com **F5**, escolha **Novo jogo**, colete madeira flutuante, entre na água e nade em direção a uma borda livre. A subida deve disparar perto do convés.
 2. **Navegação.** Com o remo equipado, reme por cada lateral e dê ré. Repare o mastro com 8 madeiras e confirme que **E** alterna a vela após o conserto.
 3. **Baús.** Abra o baú inicial e confirme o limite de 25 unidades. Arraste e dê dois cliques nos dois sentidos. Com o baú quase cheio, tente depositar uma pilha maior que o espaço disponível.
 4. **Ilhas e machado.** Desembarque, colete fibras e pedra e fabrique o machado. Corte uma árvore, afaste-se e volte. O toco deve continuar no lugar. Quebre o baú inicial com itens guardados e confira a devolução ao inventário.

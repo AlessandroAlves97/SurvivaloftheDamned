@@ -2,7 +2,6 @@ extends RefCounted
 
 ## Saved games only contain data. The scene and every resource come from the project.
 const VERSION := 1
-const PATH := "user://viagem.json"
 const MAX_BYTES := 32 * 1024 * 1024
 
 
@@ -42,6 +41,7 @@ static func read(path: String) -> Dictionary:
 
 static func write(path: String, state: Dictionary) -> Error:
 	state.version = VERSION
+	state.saved_at = Time.get_unix_time_from_system()
 	state.stamp = Time.get_datetime_string_from_system(false, true)
 	var payload := JSON.stringify(state, "", true, true)
 	var contents := JSON.stringify({"checksum": payload.sha256_text(), "payload": payload})

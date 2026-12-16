@@ -1,0 +1,276 @@
+[gd_scene load_steps=21 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/main_menu.gd" id="1_menu"]
+[ext_resource type="Texture2D" path="res://assets/ui/menu/abyss.png" id="2_bg"]
+[ext_resource type="Texture2D" path="res://assets/ui/menu/anchor.svg" id="3_anchor"]
+[ext_resource type="Shader" path="res://shaders/menu_abyss.gdshader" id="4_water"]
+[ext_resource type="Script" path="res://scripts/ui/menu_sea.gd" id="5_sea"]
+[ext_resource type="Script" path="res://scripts/ui/menu_title.gd" id="6_title"]
+[ext_resource type="Shader" path="res://shaders/menu_gold.gdshader" id="7_gold"]
+[ext_resource type="Script" path="res://scripts/ui/menu_choice.gd" id="8_choice"]
+[ext_resource type="FontFile" path="res://assets/ui/menu/EBGaramond.ttf" id="9_face"]
+[ext_resource type="PackedScene" path="res://scenes/ui/options_menu.tscn" id="10_options"]
+[ext_resource type="FontFile" path="res://assets/ui/menu/Cinzel.ttf" id="11_capitals"]
+[ext_resource type="AudioStream" path="res://assets/ui/menu/undertow.wav" id="12_sea"]
+[ext_resource type="AudioStream" path="res://assets/ui/menu/bell.wav" id="13_bell"]
+[ext_resource type="Theme" path="res://assets/ui/menu/panel.tres" id="14_theme"]
+[ext_resource type="Script" path="res://scripts/ui/kraken.gd" id="15_kraken"]
+
+[ext_resource type="PackedScene" path="res://scenes/ui/voyage_picker.tscn" id="16_picker"]
+
+[sub_resource type="ShaderMaterial" id="Sea"]
+resource_local_to_scene = true
+shader = ExtResource("4_water")
+
+[sub_resource type="ShaderMaterial" id="Gold"]
+resource_local_to_scene = true
+shader = ExtResource("7_gold")
+
+[sub_resource type="FontVariation" id="Letters"]
+base_font = ExtResource("9_face")
+spacing_glyph = 1
+variation_opentype = {2003265652: 500}
+
+[sub_resource type="StyleBoxFlat" id="Brass"]
+bg_color = Color(0.026, 0.059, 0.071, 0.97)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.66, 0.53, 0.33, 0.88)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
+shadow_color = Color(0, 0, 0, 0.65)
+shadow_size = 18
+
+[node name="MainMenu" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_menu")
+
+[node name="Ocean" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("12_sea")
+volume_db = -80.0
+
+[node name="Bell" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("13_bell")
+
+[node name="Wreck" type="TextureRect" parent="."]
+material = SubResource("Sea")
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("2_bg")
+expand_mode = 1
+
+[node name="Kraken" type="SubViewport" parent="."]
+own_world_3d = true
+transparent_bg = true
+msaa_3d = 1
+handle_input_locally = false
+gui_disable_input = true
+size = Vector2i(384, 640)
+render_target_update_mode = 4
+script = ExtResource("15_kraken")
+
+[node name="Depths" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("5_sea")
+
+[node name="Opening" type="TextureRect" parent="."]
+layout_mode = 0
+offset_right = 144.0
+offset_bottom = 144.0
+mouse_filter = 2
+texture_filter = 4
+texture = ExtResource("3_anchor")
+expand_mode = 1
+
+[node name="Front" type="Control" parent="."]
+layout_mode = 0
+offset_right = 500.0
+offset_bottom = 600.0
+mouse_filter = 2
+
+[node name="Anchor" type="TextureRect" parent="Front"]
+layout_mode = 0
+offset_left = 208.0
+offset_top = 4.0
+offset_right = 292.0
+offset_bottom = 88.0
+mouse_filter = 2
+texture_filter = 4
+texture = ExtResource("3_anchor")
+expand_mode = 1
+
+[node name="Title" type="Control" parent="Front"]
+material = SubResource("Gold")
+layout_mode = 0
+offset_top = 94.0
+offset_right = 500.0
+offset_bottom = 276.0
+mouse_filter = 2
+script = ExtResource("6_title")
+
+[node name="Choices" type="VBoxContainer" parent="Front"]
+layout_mode = 0
+offset_left = 84.0
+offset_top = 298.0
+offset_right = 416.0
+offset_bottom = 528.0
+theme_override_constants/separation = 3
+
+[node name="NewGame" type="Button" parent="Front/Choices"]
+custom_minimum_size = Vector2(332, 43)
+layout_mode = 2
+theme_override_fonts/font = SubResource("Letters")
+theme_override_font_sizes/font_size = 26
+text = "Novo jogo"
+script = ExtResource("8_choice")
+
+[node name="Continue" type="Button" parent="Front/Choices"]
+custom_minimum_size = Vector2(332, 43)
+layout_mode = 2
+theme_override_fonts/font = SubResource("Letters")
+theme_override_font_sizes/font_size = 26
+text = "Continuar"
+script = ExtResource("8_choice")
+
+[node name="Multiplayer" type="Button" parent="Front/Choices"]
+custom_minimum_size = Vector2(332, 43)
+layout_mode = 2
+theme_override_fonts/font = SubResource("Letters")
+theme_override_font_sizes/font_size = 26
+disabled = true
+text = "Multiplayer"
+script = ExtResource("8_choice")
+
+[node name="Options" type="Button" parent="Front/Choices"]
+custom_minimum_size = Vector2(332, 43)
+layout_mode = 2
+theme_override_fonts/font = SubResource("Letters")
+theme_override_font_sizes/font_size = 26
+text = "Opções"
+script = ExtResource("8_choice")
+
+[node name="Quit" type="Button" parent="Front/Choices"]
+custom_minimum_size = Vector2(332, 43)
+layout_mode = 2
+theme_override_fonts/font = SubResource("Letters")
+theme_override_font_sizes/font_size = 26
+text = "Sair do jogo"
+script = ExtResource("8_choice")
+
+[node name="Hint" type="Label" parent="Front"]
+layout_mode = 0
+offset_left = 15.0
+offset_top = 545.0
+offset_right = 485.0
+offset_bottom = 590.0
+theme_override_fonts/font = ExtResource("9_face")
+theme_override_font_sizes/font_size = 18
+theme_override_colors/font_color = Color(0.76, 0.73, 0.63, 1)
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="Panel" type="PanelContainer" parent="."]
+visible = false
+custom_minimum_size = Vector2(425, 0)
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("14_theme")
+theme_override_styles/panel = SubResource("Brass")
+
+[node name="Margin" type="MarginContainer" parent="Panel"]
+layout_mode = 2
+theme_override_constants/margin_left = 26
+theme_override_constants/margin_right = 26
+theme_override_constants/margin_top = 19
+theme_override_constants/margin_bottom = 19
+
+[node name="OptionsBox" parent="Panel/Margin" instance=ExtResource("10_options")]
+layout_mode = 2
+
+[node name="VoyagePicker" parent="Panel/Margin" instance=ExtResource("16_picker")]
+layout_mode = 2
+
+[node name="Confirm" type="VBoxContainer" parent="Panel/Margin"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 17
+
+[node name="Question" type="Label" parent="Panel/Margin/Confirm"]
+layout_mode = 2
+theme_override_fonts/font = ExtResource("11_capitals")
+theme_override_font_sizes/font_size = 24
+theme_override_colors/font_color = Color(0.96, 0.8, 0.53, 1)
+horizontal_alignment = 1
+
+[node name="Message" type="Label" parent="Panel/Margin/Confirm"]
+layout_mode = 2
+horizontal_alignment = 1
+autowrap_mode = 2
+theme_override_fonts/font = ExtResource("9_face")
+theme_override_font_sizes/font_size = 21
+
+[node name="Actions" type="HBoxContainer" parent="Panel/Margin/Confirm"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Back" type="Button" parent="Panel/Margin/Confirm/Actions"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 40)
+text = "Cancelar"
+
+[node name="Accept" type="Button" parent="Panel/Margin/Confirm/Actions"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(0, 40)
+
+[node name="Curtain" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.003, 0.009, 0.013, 1)
+
+[node name="Loading" type="Label" parent="Curtain"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_font_sizes/font_size = 21
+theme_override_fonts/font = SubResource("Letters")
+theme_override_colors/font_color = Color(0.89, 0.78, 0.59, 1)
+text = "Carregando a viagem…"
+visible = false

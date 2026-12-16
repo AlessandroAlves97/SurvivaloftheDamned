@@ -1,0 +1,92 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/options_menu.gd" id="15_options"]
+
+[node name="OptionsBox" type="VBoxContainer"]
+script = ExtResource("15_options")
+visible = false
+theme_override_constants/separation = 12
+
+[node name="OptTitle" type="Label" parent="."]
+layout_mode = 2
+theme_type_variation = &"MenuHeading"
+theme_override_font_sizes/font_size = 22
+text = "OPÇÕES"
+horizontal_alignment = 1
+
+[node name="Tabs" type="TabBar" parent="."]
+layout_mode = 2
+tab_alignment = 1
+theme_override_colors/font_selected_color = Color(1, 0.82, 0.5, 1)
+
+[node name="Shortcuts" type="VBoxContainer" parent="."]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Scroll" type="ScrollContainer" parent="Shortcuts"]
+layout_mode = 2
+follow_focus = true
+horizontal_scroll_mode = 0
+
+[node name="Rows" type="VBoxContainer" parent="Shortcuts/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 5
+
+[node name="Help" type="Label" parent="Shortcuts"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="Reset" type="Button" parent="Shortcuts"]
+layout_mode = 2
+text = "Restaurar atalhos padrão"
+
+[node name="SensLabel" type="Label" parent="."]
+layout_mode = 2
+text = "Sensibilidade do mouse   100%"
+
+[node name="SensSlider" type="HSlider" parent="."]
+layout_mode = 2
+min_value = 0.0005
+max_value = 0.006
+step = 0.0001
+value = 0.0022
+
+[node name="FovLabel" type="Label" parent="."]
+layout_mode = 2
+text = "Campo de visão   75°"
+
+[node name="FovSlider" type="HSlider" parent="."]
+layout_mode = 2
+min_value = 60.0
+max_value = 105.0
+step = 1.0
+value = 75.0
+
+[node name="VolumeLabel" type="Label" parent="."]
+layout_mode = 2
+text = "Som do menu   45%"
+
+[node name="Volume" type="HSlider" parent="."]
+layout_mode = 2
+value = 45.0
+
+[node name="Graphics" type="OptionButton" parent="."]
+layout_mode = 2
+tooltip_text = "Ajusta a resolução 3D do jogo. O modo leve também desliga as sombras do sol e da lua."
+item_count = 3
+selected = 0
+popup/item_0/text = "Gráficos · Completo (100%)"
+popup/item_0/id = 0
+popup/item_1/text = "Gráficos · Equilibrado (75%)"
+popup/item_1/id = 1
+popup/item_2/text = "Gráficos · Leve (60%, sem sombras)"
+popup/item_2/id = 2
+
+[node name="BackBtn" type="Button" parent="."]
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+text = "Voltar"

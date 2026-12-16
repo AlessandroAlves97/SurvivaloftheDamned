@@ -11,9 +11,15 @@ config_version=5
 [application]
 
 config/name="Sulvival of the Damned"
-run/main_scene="res://scenes/world/main_world.tscn"
+run/main_scene="res://scenes/ui/main_menu.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
-config/icon="res://icon.svg"
+boot_splash/bg_color=Color(0.007, 0.018, 0.022, 1)
+boot_splash/show_image=false
+config/icon="res://assets/ui/menu/anchor.svg"
+
+[editor]
+
+import/use_multiple_threads=false
 
 [physics]
 
