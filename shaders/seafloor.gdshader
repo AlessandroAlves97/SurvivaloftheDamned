@@ -14,6 +14,8 @@ uniform vec2 caldera_center;
 varying vec3 v_world_pos;
 varying vec3 v_world_normal;
 varying float v_turf;
+varying float v_cavern;
+varying float v_shade;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -56,6 +58,8 @@ void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world_normal = normalize((MODEL_NORMAL_MATRIX * NORMAL));
 	v_turf = COLOR.r;
+	v_cavern = COLOR.g;
+	v_shade = COLOR.b;
 }
 
 void fragment() {
@@ -105,6 +109,22 @@ void fragment() {
 	vec3 dry_ground = mix(beach_sand, grass, grass_border);
 	dry_ground = mix(dry_ground, vec3(0.33, 0.32, 0.29) * (0.85 + n_detail * 0.35), dry_rock * 0.65);
 
+	if (v_cavern > 0.01) {
+		vec2 face = vec2(dot(xz, vec2(0.87, 0.51)), depth + 0.16 * xz.x - 0.06 * xz.y);
+		float warp = fbm(face * 0.8);
+		float cracks = abs(sin(face.y * 3.8 + warp * 4.2 + n_detail));
+		float weather = value_noise(face * 13.0 + xz * 4.2);
+		float sediment = fbm(xz * 1.2);
+		vec3 shale = mix(vec3(0.11, 0.135, 0.16), vec3(0.39, 0.385, 0.31), warp);
+		shale *= (0.70 + 0.36 * weather) * mix(0.56, 1.04, smoothstep(0.02, 0.19, cracks));
+		shale *= 0.64 + 0.36 * up_facing;
+		float rubble = value_noise(xz * 7.65 + face.y * 0.66);
+		shale *= 0.71 + 0.53 * rubble;
+		base_col = mix(base_col, shale, smoothstep(0.09, 0.91, v_cavern + (warp - 0.5) * 0.38));
+		base_col *= (1.0 - v_shade) * (1.0 + (weather + sediment - 1.0) * v_shade);
+		base_col = mix(base_col, vec3(0.067,0.076,0.069) * (sediment + rubble * 0.82), v_shade);
+		caustics *= mix(1.0, 0.09, smoothstep(0.0, 0.65, v_cavern));
+	}
 	ALBEDO = mix(base_col + caustic_color * caustics * mix(0.38, 0.88, smoothstep(0.0, 5.0, depth)), dry_ground, dry_shore);
 	ROUGHNESS = mix(0.92, 0.78, rock_mask) - 0.46 * wetness * dry_shore;
 	SPECULAR = 0.25;

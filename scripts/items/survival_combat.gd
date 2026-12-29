@@ -1,6 +1,10 @@
 extends RefCounted
 
-const TARGET_MASK := 11
+# Only solid terrain and attack targets. Pickups should not shield a predator.
+const TARGET_MASK := 1 | 8
+const PUNCH_DAMAGE := 8.0
+const TOOL_DAMAGE := {"axe": 18.0, "pickaxe": 14.0}
+const TOOL_RANGE := 2.05
 const SPEAR_THROW_DAMAGE := 31.0
 const MELEE := {
 	"dagger": Vector2(1.90, 40.0),
@@ -15,9 +19,11 @@ static func cast(world: World3D, start: Vector3, finish: Vector3, exclude: RID) 
 	return world.direct_space_state.intersect_ray(ray)
 
 
-static func hit(collider: Node, damage: float, attacker: Node) -> void:
+static func hit(collider: Node, damage: float, attacker: Node) -> bool:
 	if not is_instance_valid(collider):
-		return
+		return false
 	var target: Node = collider.get_parent() if collider is Area3D else collider
 	if is_instance_valid(target) and not target.is_queued_for_deletion() and target.has_method("receive_weapon_hit"):
 		target.receive_weapon_hit(damage, attacker)
+		return true
+	return false

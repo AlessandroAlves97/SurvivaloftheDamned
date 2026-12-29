@@ -154,7 +154,7 @@ func _options(controls: Bindings) -> void:
 	options._listen("drink_water", 0)
 	_tap(KEY_K)
 	var slot = player.inventory_menu._bag_slots[0]
-	slot.set_item("water_bottle")
+	slot.set_item("canteen")
 	var tip: Control = slot._make_custom_tooltip(slot.tooltip_text)
 	_check("[K]" in tip.get_child(0).get_child(1).text, "atalho atualizado na descrição")
 	tip.free()

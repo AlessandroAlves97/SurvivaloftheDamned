@@ -1,11 +1,11 @@
 extends RefCounted
 
-# Same order as FishModels.Species. Pivots are in metres, nose toward -Z.
+# Shared rig for Blender and Sculta, in FishModels.Species order. Metres, nose toward -Z.
 const SOURCES := [
 	preload("res://assets/models/creatures/reef_fish.glb"),
 	preload("res://assets/models/creatures/fan_fish.glb"),
 	preload("res://assets/models/creatures/silver_fish.glb"),
-	preload("res://assets/models/creatures/anglerfish.glb"),
+	preload("res://assets/models/sculta/fish/angler.glb"),
 ]
 const MOUNTS := {
 	"BodyMesh": "Body",

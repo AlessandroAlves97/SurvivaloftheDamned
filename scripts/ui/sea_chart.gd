@@ -26,6 +26,7 @@ var _heading := Vector2.ZERO
 var _center := Vector2.ZERO
 var _follow := true
 var _dragging := false
+var _cursor := Vector2.INF
 var _zoom := 6.4
 var _scale := 1.0
 var _sheet := Vector2.ZERO
@@ -46,6 +47,8 @@ func _ready() -> void:
 		layer.show_behind_parent = true
 		add_child(layer)
 		layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_exited.connect(_clear_cursor)
+	hidden.connect(_clear_cursor)
 	resized.connect(_layout)
 	_layout()
 
@@ -142,15 +145,37 @@ func _pan(target: Vector2) -> void:
 	_refresh()
 
 
+func _clear_cursor() -> void:
+	_cursor = Vector2.INF
+	queue_redraw()
+
+
+func _hover_site() -> String:
+	if _cursor.is_finite() and not _dragging:
+		for id: String in logbook.discovered:
+			var pin := _territory_pin(logbook.bosses[id])
+			if pin.distance_squared_to(_cursor / _scale) <= 18.0 * 18.0:
+				return id
+	return ""
+
+
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion and _dragging:
-		_pan(_center - event.relative / (_scale * _zoom))
-		accept_event()
+	if event is InputEventMouseMotion:
+		var old_site := _hover_site()
+		_cursor = event.position
+		if _dragging:
+			_pan(_center - event.relative / (_scale * _zoom))
+			accept_event()
+		elif old_site != _hover_site():
+			queue_redraw()
+		return
 	if not event is InputEventMouseButton:
 		return
+	_cursor = event.position
 	var point: Vector2 = event.position / _scale
 	if event.button_index == MOUSE_BUTTON_LEFT:
 		_dragging = event.pressed and _inside(point)
+		queue_redraw()
 	if not event.pressed or not _inside(point):
 		return
 	match event.button_index:
@@ -192,10 +217,19 @@ func _draw() -> void:
 		var boat := _to_sheet(_raft)
 		if _inside(boat) and boat.distance_to(_to_sheet(_player)) > 24.0:
 			_anchor(boat)
+	var legend := "Apex"
+	for id: String in logbook.discovered:
+		var site := logbook.bosses[id]
+		_territory(site)
+		if not site.apex:
+			legend = "Chefes"
 	var here := _to_sheet(_player)
 	if _inside(here):
 		_position(here, _heading)
-	_guides()
+	_guides(legend)
+	var id := _hover_site()
+	if not id.is_empty():
+		_boss_card(logbook.bosses[id])
 
 
 func _label(at: Vector2, title: String, height: int, color := INK, font: Font = _serif) -> void:
@@ -295,6 +329,81 @@ func _position(c: Vector2, direction: Vector2) -> void:
 	draw_circle(c, 5.5, RUST, true, -1, true)
 
 
+# Use the same logical coordinates for drawing and for pointer hit detection.
+func _territory_pin(site: Logbook.BossSite) -> Vector2:
+	var pin := _to_sheet(site.center)
+	var here := _to_sheet(_player)
+	var area := Rect2(Vector2(82, 116), _sheet - Vector2(164, 238))
+	if not area.has_point(pin):
+		if not _follow or _player.distance_to(site.center) > site.radius:
+			return Vector2.INF
+		var ray := pin - here
+		var reach := area.end - here
+		var ratio := maxf(absf(ray.x) / reach.x, absf(ray.y) / reach.y)
+		return here + ray / maxf(1.0, ratio)
+	if pin.distance_to(here) < 42.0:
+		var offset := -49.0 if pin.y <= here.y else 49.0
+		if pin.y + offset < area.position.y or pin.y + offset > area.end.y:
+			pin.x += 49.0 if pin.x < _sheet.x * 0.5 else -49.0
+		else:
+			pin.y += offset
+	return pin
+
+
+func _territory(site: Logbook.BossSite) -> void:
+	var pin := _territory_pin(site)
+	if not pin.is_finite():
+		return
+	var actual := _to_sheet(site.center)
+	if not actual.is_equal_approx(pin):
+		if actual.distance_to(_to_sheet(_player)) < 42.0:
+			draw_line(actual, pin, INK, 1.6, true)
+		else:
+			var dir := pin.direction_to(actual)
+			var flank := dir.orthogonal() * 6
+			draw_colored_polygon([pin + dir * 28, pin + dir * 18 + flank, pin + dir * 18 - flank], Color.BLACK)
+	_skull(pin, 1.0)
+
+
+func _skull(c: Vector2, factor: float) -> void:
+	draw_set_transform(c * _scale, 0, Vector2.ONE * factor * _scale)
+	var outline := PackedVector2Array([
+		Vector2(-7, 14), Vector2(-8, 8), Vector2(-12, 7), Vector2(-14, 3),
+		Vector2(-14, -5), Vector2(-12, -10), Vector2(-7, -14), Vector2(0, -15),
+		Vector2(7, -14), Vector2(12, -10), Vector2(14, -5), Vector2(14, 3),
+		Vector2(12, 7), Vector2(8, 8), Vector2(7, 14), Vector2(-7, 14)])
+	draw_colored_polygon(outline, Color.WHITE)
+	draw_polyline(outline, Color.BLACK, 2.5, true)
+	for side in [-1.0, 1.0]:
+		draw_circle(Vector2(6.0 * side, 0), 4.1, Color.BLACK, true, -1, true)
+		draw_line(Vector2(side * 2.4, 9), Vector2(side * 2.4, 14), Color.BLACK, 1.8, true)
+	draw_colored_polygon([Vector2(0, 2), Vector2(-2.4, 7), Vector2(2.4, 7)], Color.BLACK)
+	draw_set_transform(Vector2.ZERO, 0, Vector2.ONE * _scale)
+
+
+func _boss_card(site: Logbook.BossSite) -> void:
+	var pin := _territory_pin(site)
+	var width := _serif.get_string_size(site.title, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+	var half := Vector2(maxf(112, width * 0.5 + 18), 36)
+	var direction := 1.0 if pin.x >= _to_sheet(_player).x else -1.0
+	var reach := half.x * 2 + 27
+	if pin.x + direction * reach > _sheet.x - 65 or pin.x + direction * reach < 65:
+		direction = -direction
+	var c := pin + Vector2(direction * (half.x + 27), 0)
+	c.y = clampf(c.y, 102 + half.y, _sheet.y - 108 - half.y)
+	var box := Rect2(c - half, half * 2)
+	draw_rect(Rect2(box.position + Vector2(3, 4), box.size), Color("1b110c48"))
+	draw_rect(box, Color("251b14"))
+	draw_rect(box.grow(-4), Color("b69867"), false, 1.0, true)
+	var gold := Color("e0be80")
+	for side in [-1.0, 1.0]:
+		var p := c + Vector2((half.x - 26) * side, -13)
+		draw_line(p, p - Vector2(16 * side, 0), gold, 1, true)
+		_diamond(p, 2.5, gold)
+	_label(c + Vector2(0, -8), "TERRITÓRIO APEX" if site.apex else "CHEFE", 13, gold)
+	_label(c + Vector2(0, 19), site.title, 22, CREAM)
+
+
 func _anchor(c: Vector2) -> void:
 	for color in [CREAM, NAVY]:
 		var thick := 4.8 if color == CREAM else 2.3
@@ -319,9 +428,13 @@ func update_shortcuts(settings: Bindings) -> void:
 	queue_redraw()
 
 
-func _guides() -> void:
+func _guides(legend: String) -> void:
 	var mid := _sheet.x * .5
 	var y := _sheet.y - 76
+	if not logbook.discovered.is_empty():
+		mid -= 58
+		_skull(Vector2(mid + 208, y), 0.69)
+		_label(Vector2(mid + 257, y + 6), legend, 18, RUST, _italic)
 	_position(Vector2(mid - 167, y), Vector2.ZERO)
 	_anchor(Vector2(mid - 60, y))
 	_cross(Vector2(mid + 88, y))
@@ -336,7 +449,7 @@ func _guides() -> void:
 		var w := font.get_string_size(hints[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + (30 if i % 2 == 0 else 32)
 		widths.append(w)
 		total += w
-	var left := mid - total * .5
+	var left := (_sheet.x - total) * .5
 	for i in hints.size():
 		var key := i % 2 == 0
 		var w := widths[i] - (10 if key else 32)

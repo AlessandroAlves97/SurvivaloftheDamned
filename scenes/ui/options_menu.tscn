@@ -74,6 +74,19 @@ text = "Som do menu   45%"
 layout_mode = 2
 value = 45.0
 
+[node name="WorldVolumeLabel" type="Label" parent="."]
+layout_mode = 2
+text = "Som da partida   60%"
+
+[node name="WorldVolume" type="HSlider" parent="."]
+layout_mode = 2
+value = 60.0
+
+[node name="Shake" type="CheckButton" parent="."]
+layout_mode = 2
+text = "Vibração da câmera nos impactos"
+button_pressed = true
+
 [node name="Graphics" type="OptionButton" parent="."]
 layout_mode = 2
 tooltip_text = "Ajusta a resolução 3D do jogo. O modo leve também desliga as sombras do sol e da lua."

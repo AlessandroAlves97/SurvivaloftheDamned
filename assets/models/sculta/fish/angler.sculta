@@ -1,0 +1,115 @@
+# Cross sections in mm. +Y points to the snout, +Z towards the dorsal fin.
+units("mm")
+def ink(s) = mat(s,"Ink",color=(0.034,0.048,0.061))
+def iris(s) = mat(s,"Iris",color=(0.31,0.24,0.167),metallic=0.38)
+def gleam(s) = mat(s,"Glint",color=(0.87,0.96,0.99))
+
+# Abyssal anglerfish
+def web(s) = mat(s,"Web",color=(1,1,1)) | smooth(50)
+def ray(s) = mat(s,"Ray",color=(0.565,0.357,0.247))
+def hem(s) = mat(s,"Hem",color=(0.396,0.22,0.188))
+_body = [(294,0.95,1,12),(285,22,34,12),(253,42,48,10),(215,75,76,9),(169,123,123,4),(115,168,167,1),(62,197,202,-1),(3,218,227,-3),(-69,226,232,-9),(-135,213,218,-14),(-191,193,193,-16)]
+
+# Gape. The mandible projects beyond the upper jaw. Rows run from
+# the collar of the head around the rim, then back inside the throat.
+def lip(a) = (163*sin(a)*(1-0.34*cos(a)),233-46*cos(a)+123*cos(a)**2,162*cos(a)+29*cos(a)**2-56)
+def fold(a,w,d,h) = [(w*x,y-d,z*h-29*(1-h)) for (x,y,z) in [lip(a)]]
+_arc = [i*pi/16 for i in range(17)]
+def rim(w,d,h) = [fold(a,w,d,h)[0] for a in _arc]
+def hide(m) = mat(m,"Ridge",color=(0.29,0.18,0.17)) | smooth(52)
+def gum(m) = mat(m,"Gums",color=(0.4,0.205,0.185)) | smooth(50)
+def station(s,w,h,k) = [(w*sin(a)*(1+0.09*cos(a)),-s,k+h*cos(a)) for a in _arc]
+_skin = [station(s,w,h,k) for (s,w,h,k) in _body]+[rim(1.12,29,1.14),rim(1,0,1)]
+headR = sheet(_skin,t=1.3) | smooth(70) | mat("Cheeks",color=(1,1,1)) | vcolor(ramp=[(-240,(0.55,0.39,0.32)),(-180,(0.44,0.27,0.22)),(-65,(0.31,0.19,0.18)),(125,(0.21,0.144,0.16)),(229,(0.125,0.114,0.145))],axis=z)
+headL = headR | scale(-1,1,1)
+_inner = [rim(1,0,1),rim(0.84,17,0.86),[(77*sin(a),199,76*cos(a)-29) for a in _arc],[(sin(a),198,cos(a)-29) for a in _arc]]
+throatR = sheet(_inner,t=2) | mat("Throat",color=(1,1,1)) | vcolor(ramp=[(197,(0.027,0.02,0.046)),(255,(0.18,0.065,0.12)),(303,(0.34,0.111,0.13)),(402,(0.41,0.17,0.17))],axis=y) | smooth(72)
+throatL = throatR | scale(-1,1,1)
+jawR = gum(tube(rim(1,0,1),r=13,segs=8))
+jawL = jawR | scale(-1,1,1)
+ridgeR = hide(tube(rim(1.06,13,1.08),r=12,segs=8))
+ridgeL = ridgeR | scale(-1,1,1)
+
+# Uneven, slightly recurved teeth. Small teeth fill the gaps along the side.
+def ring(r,d) = [(d+r*cos(i*2*pi/5),r*sin(i*2*pi/5)) for i in range(5)]
+_fang = loft([(0,ring(6.4,0)),(23,ring(3.8,2)),(46,ring(2,1)),(64,ring(0.22,-3))]) | rot(0,0,90) | mat("Enamel",color=(0.89,0.86,0.74))
+_angles = [i*pi/22 for i in range(44)]
+def seat(a) = [(x*0.977,y-2,z-5*cos(a)) for (x,y,z) in [lip(a)]]
+def cant(a) = (167+5*cos(a*7),25*sin(a)+5*sin(9*a),0) if cos(a)>0 else (17+5*sin(a*5),-25*sin(a)+6*cos(a*12),0)
+def size(a) = 0.53+0.73*abs(cos(a))**1.65+0.24*cos(22*a)+0.19*sin(7*a)+0.08*cos(10*a)
+inst(_fang,at=[seat(a)[0] for a in _angles],rot=[cant(a) for a in _angles],scale=[(1.11,1.09,size(a)) for a in _angles],name="Tooth")
+
+# Flexible illicium and luminous esca
+lureStem = hide(tube(bezier([(0,161,168),(0,212,556),(0,427,558),(0,441,296)],segs=17),r=6.6,segs=7))
+lureRoot = hide(cone(18,6,79,segs=9) | move(0,0,39.5) | rot(-12,0,0) | move(0,161,168))
+lureCap = hem(sphere(16,segs=10,rings=5) | scale(1,1,1.35) | move(0,440,311))
+lureBulb = sphere(25,segs=14,rings=8) | scale(1,1,1.12) | smooth(50) | move(0,441,285) | mat("Light",color=(0.36,0.93,1)) | vcolor(ramp=[(257,(0.64,0.98,1)),(279,(0.28,0.86,1)),(297,(0.11,0.61,0.65)),(313,(0.04,0.18,0.19))],axis=z)
+
+# Spines along the back and brow
+_spur = cone(8,0.45,55,segs=6) | move(0,0,27.5) | rot(30,0,0) | mat("Spine",color=(0.44,0.27,0.21))
+inst(_spur,at=[(0,137,198),(0,107,208),(0,77,214),(0,47,217),(0,17,216),(0,-13,215),(0,-43,204)],scale=[(1,1,0.6),(1,1,0.53),(1,1,0.75),(1,1,1),(1,1,0.86),(1,1,1),(1,1,1.02)],name="Spine")
+browR = hide(tube([(78,225,115),(96,226,135),(125,208,143),(145,188,125),(162,164,82)],r=7,segs=7))
+browL = browR | scale(-1,1,1)
+def crease(m) = mat(m,"Operculum",color=(0.157,0.071,0.085))
+gillR = crease(tube([(207.81,76,96),(217.6,80.5,66),(223.2,85,36),(223.09,88,18.5),(222.65,91,1),(219.91,92.5,-25),(214.9,94,-51),(205.63,97.5,-76.5),(194.71,101,-102)],r=4,segs=6))
+gillL = gillR | scale(-1,1,1)
+
+# Paired corneas and iris, inlaid into the orbital rim.
+def globe(x,r,d) = sphere(r,segs=12,rings=6) | scale(d,1,1) | smooth(55) | rot(0,-18,41) | move(136+(x-145)*0.8,210+(x-145)*0.48,106+(x-145)*0.32)
+irisR = iris(globe(145,26,0.57))
+irisL = irisR | scale(-1,1,1)
+pupilR = ink(globe(152,21.8,0.55))
+pupilL = pupilR | scale(-1,1,1)
+glintR = gleam(icosphere(4,subdiv=0) | move(145,226,116))
+glintL = glintR | scale(-1,1,1)
+
+# Each web has a folded membrane and separate bony rays.
+def pleat(x,a,b,c,d,u) = (x*u,-(a*(1-u)+c*u),b*(1-u)+d*u)
+def membrane(path) = web(sheet([[pleat(x,a,b,c,d,u) for (x,a,b,c,d) in path] for u in [0,0.73,1]],t=1.8))
+analWeb = membrane([(0,110,-101,135,-226),(5.4,117.1,-93.6,146,-207.24),(0,124.2,-86.2,164,-216),(5.4,131.3,-78.8,171.62,-198.95),(0,138.4,-71.4,189,-211),(5.4,145.5,-64,194.11,-183.08),(0,152.6,-56.6,211,-184),(5.4,159.7,-49.2,213.04,-142.68),(0,166.8,-41.8,228,-124),(5.4,173.9,-34.4,219.48,-93.36),(0,181,-27,222,-77)]) | vcolor(ramp=[(-226,(0.32,0.18,0.15)),(-204.11,(0.69,0.44,0.35)),(-150.38,(0.45,0.24,0.18)),(-86.7,(0.3,0.15,0.14)),(-27,(0.16,0.09,0.11))],axis=z)
+analRay0 = ray(tube([(0,-110,-101),(0,-135,-226)],r=3.94,segs=4))
+analRay1 = ray(tube([(0,-124.2,-86.2),(0,-164,-216)],r=3.94,segs=4))
+analRay2 = ray(tube([(0,-138.4,-71.4),(0,-189,-211)],r=3.94,segs=4))
+analRay3 = ray(tube([(0,-152.6,-56.6),(0,-211,-184)],r=3.94,segs=4))
+analRay4 = ray(tube([(0,-166.8,-41.8),(0,-228,-124)],r=3.94,segs=4))
+analRay5 = ray(tube([(0,-181,-27),(0,-222,-77)],r=3.94,segs=4))
+dorsalWeb = membrane([(0,44,159,79,281),(5.4,54.67,150.08,100.9,256.16),(0,65.33,141.17,134,257),(5.4,76,132.25,140.67,233.72),(0,86.67,123.33,163,235),(5.4,97.33,114.42,167.5,207.26),(0,108,105.5,189,202),(5.4,118.67,96.58,188.99,174.56),(0,129.33,87.67,206,166),(5.4,140,78.75,208.68,140.07),(0,150.67,69.83,228,129),(5.4,161.33,60.92,216.34,102.02),(0,172,52,218,85)]) | vcolor(ramp=[(52,(0.16,0.09,0.11)),(120.7,(0.3,0.15,0.14)),(193.98,(0.45,0.24,0.18)),(255.81,(0.69,0.44,0.35)),(281,(0.32,0.18,0.15))],axis=z)
+dorsalRay0 = ray(tube([(0,-44,159),(0,-79,281)],r=3.94,segs=4))
+dorsalRay1 = ray(tube([(0,-65.33,141.17),(0,-134,257)],r=3.94,segs=4))
+dorsalRay2 = ray(tube([(0,-86.67,123.33),(0,-163,235)],r=3.94,segs=4))
+dorsalRay3 = ray(tube([(0,-108,105.5),(0,-189,202)],r=3.94,segs=4))
+dorsalRay4 = ray(tube([(0,-129.33,87.67),(0,-206,166)],r=3.94,segs=4))
+dorsalRay5 = ray(tube([(0,-150.67,69.83),(0,-228,129)],r=3.94,segs=4))
+dorsalRay6 = ray(tube([(0,-172,52),(0,-218,85)],r=3.94,segs=4))
+tailWeb = membrane([(0,254,41,402,126),(5.4,254,37.5,398.5,111.98),(0,254,34,430,116),(5.4,254,30.5,421.25,94.72),(0,254,27,453,89),(5.4,254,23.5,438.2,66.32),(0,254,20,468,54),(5.4,254,16.5,446.67,33.89),(0,254,13,472,18),(5.4,254,9.5,446.67,5.04),(0,254,6,468,-9),(5.4,254,2.5,442.21,-20.25),(0,254,-1,462,-37),(5.4,254,-4.5,435.08,-48.21),(0,254,-8,452,-70),(5.4,254,-11.5,415.9,-78.85),(0,254,-15,419,-104),(5.4,254,-18.5,386.46,-93.43),(0,254,-22,386,-101)]) | vcolor(ramp=[(-472,(0.32,0.18,0.15)),(-448.02,(0.69,0.44,0.35)),(-389.16,(0.45,0.24,0.18)),(-319.4,(0.3,0.15,0.14)),(-254,(0.16,0.09,0.11))],axis=y)
+tailRay0 = ray(tube([(0,-254,41),(0,-402,126)],r=3.94,segs=4))
+tailRay1 = ray(tube([(0,-254,34),(0,-430,116)],r=3.94,segs=4))
+tailRay2 = ray(tube([(0,-254,27),(0,-453,89)],r=3.94,segs=4))
+tailRay3 = ray(tube([(0,-254,20),(0,-468,54)],r=3.94,segs=4))
+tailRay4 = ray(tube([(0,-254,13),(0,-472,18)],r=3.94,segs=4))
+tailRay5 = ray(tube([(0,-254,6),(0,-468,-9)],r=3.94,segs=4))
+tailRay6 = ray(tube([(0,-254,-1),(0,-462,-37)],r=3.94,segs=4))
+tailRay7 = ray(tube([(0,-254,-8),(0,-452,-70)],r=3.94,segs=4))
+tailRay8 = ray(tube([(0,-254,-15),(0,-419,-104)],r=3.94,segs=4))
+tailRay9 = ray(tube([(0,-254,-22),(0,-386,-101)],r=3.94,segs=4))
+
+# Paired pectoral fins pivot about the shoulder.
+def socket(m) = rot(m,0,0,45) | move(208,65,-12)
+rightWeb = socket(membrane([(0,0,28,160,133),(5.4,0,24.43,156.99,110.57),(0,0,20.86,192,109),(5.4,0,17.29,181.08,85.27),(0,0,13.71,214,78),(5.4,0,10.14,197.58,53.72),(0,0,6.57,229,40),(5.4,0,3,205.61,19.95),(0,0,-0.57,232,4),(5.4,0,-4.14,199.36,-14.72),(0,0,-7.71,215,-36),(5.4,0,-11.29,178.4,-47.6),(0,0,-14.86,185,-68),(5.4,0,-18.43,147.18,-71.57),(0,0,-22,145,-88)]) | vcolor(ramp=[(-232,(0.32,0.18,0.15)),(-206.48,(0.69,0.44,0.35)),(-143.84,(0.45,0.24,0.18)),(-69.6,(0.3,0.15,0.14)),(0,(0.16,0.09,0.11))],axis=y))
+leftWeb = rightWeb | scale(-1,1,1)
+rightRay0 = socket(ray(tube([(0,0,28),(0,-160,133)],r=3.94,segs=4)))
+leftRay0 = rightRay0 | scale(-1,1,1)
+rightRay1 = socket(ray(tube([(0,0,20.86),(0,-192,109)],r=3.94,segs=4)))
+leftRay1 = rightRay1 | scale(-1,1,1)
+rightRay2 = socket(ray(tube([(0,0,13.71),(0,-214,78)],r=3.94,segs=4)))
+leftRay2 = rightRay2 | scale(-1,1,1)
+rightRay3 = socket(ray(tube([(0,0,6.57),(0,-229,40)],r=3.94,segs=4)))
+leftRay3 = rightRay3 | scale(-1,1,1)
+rightRay4 = socket(ray(tube([(0,0,-0.57),(0,-232,4)],r=3.94,segs=4)))
+leftRay4 = rightRay4 | scale(-1,1,1)
+rightRay5 = socket(ray(tube([(0,0,-7.71),(0,-215,-36)],r=3.94,segs=4)))
+leftRay5 = rightRay5 | scale(-1,1,1)
+rightRay6 = socket(ray(tube([(0,0,-14.86),(0,-185,-68)],r=3.94,segs=4)))
+leftRay6 = rightRay6 | scale(-1,1,1)
+rightRay7 = socket(ray(tube([(0,0,-22),(0,-145,-88)],r=3.94,segs=4)))
+leftRay7 = rightRay7 | scale(-1,1,1)

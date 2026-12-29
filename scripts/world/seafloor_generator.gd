@@ -7,7 +7,7 @@ const SALVAGE_CHEST := preload("res://scenes/structures/storage_chest.tscn")
 const LIMESTONE := preload("res://shaders/limestone.gdshader")
 const KELP_SHADER := preload("res://shaders/kelp.gdshader")
 
-## Definição das 4 cavernas submarinas exploráveis ao redor da área inicial
+## Cavernas clássicas das viagens antigas e da cena de diagnóstico.
 const CAVE_DEFINITIONS: Array[Dictionary] = [
 	{
 		"name": "Gruta do Recife Luminoso",
@@ -55,6 +55,9 @@ const CAVE_DEFINITIONS: Array[Dictionary] = [
 	}
 ]
 
+const Layout := preload("res://scripts/world/voyage_layout.gd")
+var world_seed := 0
+var layout: Layout
 var voyage: Dictionary = {}
 var _terrain := SeafloorTerrain.new()
 var _rock_mat: StandardMaterial3D
@@ -74,10 +77,12 @@ func _ready() -> void:
 	var camps := Node3D.new()
 	camps.name = "CastawayCamps"
 	add_child(camps)
-	_terrain.initialize(CAVE_DEFINITIONS, camps, voyage)
+	layout = Layout.new(world_seed, CAVE_DEFINITIONS, int(voyage.get("generation", Layout.GENERATION)))
+	_terrain.initialize(layout, camps, voyage)
 	voyage = {}
 	_init_shared_materials()
-	_build_all_caves_and_arches()
+	if layout.generation == 1:
+		_build_all_caves_and_arches()
 	_populate_shallow_life()
 	_build_landmarks()
 
@@ -114,6 +119,12 @@ func get_seafloor_height(x: float, z: float) -> float:
 	return _terrain.height_at(x, z)
 
 
+# Open-water animals follow the upper surface. The player, rays and
+# jellyfish use the actual hollow passages underneath it.
+func get_swim_floor(x: float, z: float) -> float:
+	return _terrain.height_at(x, z)
+
+
 func has_terrain_at(point: Vector2) -> bool:
 	return _terrain.has_chunk_at(point)
 
@@ -128,7 +139,7 @@ func _build_all_caves_and_arches() -> void:
 	caves_container.name = "UnderwaterCaves"
 	add_child(caves_container)
 
-	for cave_def: Dictionary in CAVE_DEFINITIONS:
+	for cave_def: Dictionary in layout.caves:
 		_build_explorable_cave(caves_container, cave_def)
 
 	# Adiciona arcos rochosos naturais onde o jogador pode nadar por baixo
@@ -303,7 +314,7 @@ func _populate_shallow_life() -> void:
 	add_child(flora_container)
 
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 420891
+	rng.seed = 420891 ^ world_seed
 
 	# 1. Florestas de Algas Gigantes (Kelp) em torno dos recifes e entradas de cavernas
 	for i in range(60):
@@ -311,6 +322,8 @@ func _populate_shallow_life() -> void:
 		var radius: float = rng.randf_range(6.0, 82.0)
 		var x: float = cos(angle) * radius
 		var z: float = sin(angle) * radius
+		if layout.in_passage(Vector2(x, z)):
+			continue
 		var y: float = get_seafloor_height(x, z)
 		if y > -28.0 and y < -8.5:
 			var kelp_h: float = rng.randf_range(3.2, 6.8)
@@ -323,6 +336,8 @@ func _populate_shallow_life() -> void:
 		var radius: float = rng.randf_range(4.0, 75.0)
 		var x: float = cos(angle) * radius
 		var z: float = sin(angle) * radius
+		if layout.in_passage(Vector2(x, z)):
+			continue
 		var y: float = get_seafloor_height(x, z)
 		if y > -26.5 and y < -1.5:
 			_sample_patch(blades, Vector3(x, y, z), rng)
@@ -349,6 +364,8 @@ func _populate_shallow_life() -> void:
 		var radius: float = rng.randf_range(4.0, 58.0)
 		var x: float = cos(angle) * radius
 		var z: float = sin(angle) * radius
+		if layout.in_passage(Vector2(x, z)):
+			continue
 		var y: float = get_seafloor_height(x, z)
 		if y > -1.5:
 			continue
@@ -465,12 +482,12 @@ func _build_landmarks() -> void:
 	add_child(landmarks)
 
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 581407
+	rng.seed = 581407 ^ world_seed
 	var forest := Node3D.new()
 	forest.name = "BosqueDasAlgas"
 	landmarks.add_child(forest)
 	for i in range(35):
-		var grove: Vector2 = SeafloorTerrain.KELP_BANK + Vector2(-11, -7).rotated(TAU * (i % 3) / 3.0)
+		var grove: Vector2 = layout.kelp_bank + Vector2(-11, -7).rotated(TAU * (i % 3) / 3.0)
 		var point: Vector2 = grove + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(2.5, 9.0)
 		var y: float = get_seafloor_height(point.x, point.y)
 		var height: float = minf(-y - 2.0, rng.randf_range(5.0, 10.0))
@@ -485,7 +502,7 @@ func _build_wreck(parent: Node3D) -> void:
 	var wreck := StaticBody3D.new()
 	wreck.name = "CostelasDoNaufragio"
 	wreck.add_to_group("hard_wood")
-	var site: Vector2 = SeafloorTerrain.WRECK_SITE
+	var site: Vector2 = layout.wreck
 	wreck.position = Vector3(site.x, get_seafloor_height(site.x, site.y), site.y)
 	wreck.rotation.y = deg_to_rad(-21.0)
 	parent.add_child(wreck)
@@ -512,11 +529,12 @@ func _build_wreck(parent: Node3D) -> void:
 
 	var chest := SALVAGE_CHEST.instantiate() as StorageChest
 	chest.name = "Baú do naufrágio"
+	chest.add_to_group("distiller_plan")
 	chest.position = Vector3(-0.32, 0.61, -0.65)
 	chest.rotation.y = deg_to_rad(26.0)
 	wreck.add_child(chest)
 	chest.store("wood", 3)
-	chest.store("water_bottle", 1)
+	chest.store("stone", 2)
 
 
 func _add_wreck_beam(parent: StaticBody3D, start: Vector3, end: Vector3, width: float, material: Material) -> void:
@@ -561,7 +579,7 @@ func _build_lantern_rift(parent: Node3D, rng: RandomNumberGenerator) -> void:
 		Vector2(-33, 24), Vector2(-51, 16), Vector2(-65, 10), Vector2(-81, -5), Vector2(-98, -15)]
 	for marker: Vector2 in route:
 		var z: float = marker.x
-		var point := Vector2(_terrain.trench_center(z) - marker.y, z)
+		var point := Vector2(_terrain.trench_center(z) - marker.y, z).rotated(layout.angle)
 		for i in range(4):
 			var site: Vector2 = point + Vector2.from_angle(i * 2.4) * (i * 1.75)
 			var ground := Vector3(site.x, get_seafloor_height(site.x, site.y), site.y)
@@ -598,7 +616,7 @@ func _build_caldera(parent: Node3D) -> void:
 	var chimneys: Array[Vector2] = [Vector2(-1.2, -1.5), Vector2(2.6, 1.1), Vector2(0.8, 3.5),
 		Vector2(-4.8, 0.6), Vector2(4.2, -3.2), Vector2(-2.7, -4.2)]
 	for i in range(chimneys.size()):
-		var point: Vector2 = SeafloorTerrain.CALDERA_SITE + chimneys[i]
+		var point: Vector2 = layout.caldera + chimneys[i]
 		var y: float = get_seafloor_height(point.x, point.y)
 		var height: float = 6.8 - i * 0.74
 		_add_basalt_column(caldera, chimney, y - 0.38, point, Vector2(1.9 - i * 0.13, height), i * 1.8)

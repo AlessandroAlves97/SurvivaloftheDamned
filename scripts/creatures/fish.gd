@@ -23,7 +23,8 @@ var _retarget_timer: float = 0.0
 var species: Species = Species.REEF
 var _habitat: Vector2
 var _seafloor: Node
-var _health: float = 24.0
+var _bottom: float
+var _step := randf_range(0.0, 0.12)
 var _lure_light: OmniLight3D
 
 @onready var _player := get_tree().get_first_node_in_group("player") as Node3D
@@ -46,6 +47,7 @@ func _ready() -> void:
 	_seafloor = get_tree().get_first_node_in_group("seafloor")
 	_apply_species_style()
 	for mesh: MeshInstance3D in visuals.find_children("*", "MeshInstance3D", true, false):
+		mesh.visibility_range_end = 42.0
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
@@ -67,6 +69,7 @@ static func species_for_depth(depth: float, shallow_variant: bool) -> Species:
 func _apply_species_style() -> void:
 	species_name = NAMES[species]
 	_habitat = DEPTH_RANGES[species]
+	_bottom = _floor_at(global_position)
 	var glow_offset := Vector3.ZERO
 	lure.visible = species == Species.LANTERN
 	lure.transform = Transform3D.IDENTITY
@@ -106,10 +109,18 @@ func _apply_species_style() -> void:
 
 
 func _floor_at(point: Vector3) -> float:
-	return float(_seafloor.call("get_seafloor_height", point.x, point.z)) if is_instance_valid(_seafloor) else -145.0
+	return float(_seafloor.call("get_swim_floor", point.x, point.z)) if is_instance_valid(_seafloor) else -145.0
 
 
 func _process(delta: float) -> void:
+	if _player:
+		var d2 := global_position.distance_squared_to(_player.global_position)
+		if d2 > 12.0 * 12.0:
+			_step += delta
+			if _step < (0.15 if d2 > 24.0 * 24.0 else 0.05):
+				return
+			delta = _step
+			_step = 0.0
 	_retarget_timer -= delta
 	if _retarget_timer <= 0.0:
 		_retarget_timer = randf_range(2.2, 5.0)
@@ -124,7 +135,7 @@ func _process(delta: float) -> void:
 			_target_dir = (_target_dir.lerp(away, 0.35)).normalized()
 			target_spd = dart_speed
 
-	var min_y: float = maxf(water_level - _habitat.y, _floor_at(global_position) + 0.85)
+	var min_y: float = maxf(water_level - _habitat.y, _bottom + 0.85)
 	var max_y: float = water_level - _habitat.x
 	if global_position.y > max_y:
 		_target_dir.y = -absf(_target_dir.y) - 0.35
@@ -146,10 +157,12 @@ func _process(delta: float) -> void:
 	new_forward = new_forward.normalized()
 
 	var next: Vector3 = global_position + new_forward * _current_speed * delta
-	var next_floor: float = maxf(water_level - _habitat.y, _floor_at(next) + 0.85)
+	var bottom := _floor_at(next)
+	var next_floor: float = maxf(water_level - _habitat.y, bottom + 0.85)
 	if next_floor <= max_y and next_floor <= global_position.y + 0.55:
 		next.y = clampf(next.y, next_floor, max_y)
 		global_position = next
+		_bottom = bottom
 	else:
 		# Turn back before reaching a beach or swimming through a rock shelf.
 		_target_dir = to_home.normalized() if to_home.length_squared() > 0.4 else -new_forward
@@ -201,12 +214,3 @@ func interact(player: Node) -> void:
 	if not is_queued_for_deletion() and is_instance_valid(player) and player.has_method("add_fish"):
 		player.add_fish(1)
 		queue_free()
-
-
-func receive_weapon_hit(damage: float, player: Node) -> void:
-	_health -= damage
-	if _health <= 0.0:
-		if is_instance_valid(player) and not player.get("is_dead"):
-			interact(player)
-		else:
-			queue_free()

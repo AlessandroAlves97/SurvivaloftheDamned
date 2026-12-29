@@ -1,0 +1,27 @@
+# Shipwreck stone axe. Dimensions in mm. The grip is at origin, bit points +X.
+units("mm")
+def oval(x,a,b) = [(x+a*cos(i*pi/5),b*sin(i*pi/5)) for i in range(10)]
+haft = loft([(-190,oval(-17,19,15)),(-184,oval(-17,23,18)),(-169,oval(-14,23,18)),(-119,oval(-4,18,15)),(-60,oval(0,17,14)),(55,oval(0,17,14)),(146,oval(-7,19,16)),(210,oval(-9,24,20)),(254,oval(-6,28,23)),(337,oval(-12,29,22)),(351,oval(-14,25,19))]) | mat("Haft",color=(0.5,0.312,0.174),roughness=0.85)
+# The asymmetric octagonal sections describe a stone wedge along its length.
+def chip(h,w,d) = [(-h+d,-0.22*w),(-0.64*h+d,-0.81*w),(0.07*h+d,-w),(0.72*h+d,-0.73*w),(h+d,0.16*w),(0.72*h+d,0.83*w),(-0.15*h+d,w),(-0.79*h+d,0.64*w)]
+head = loft([(-55,chip(22,19,-1)),(-43,chip(32,27,1)),(15,chip(38,30,0)),(61,chip(39,23,-5)),(101,chip(42,29,1)),(136,chip(54,21,7)),(170,chip(66,15,10))]) | rot(0,90,0) | move(0,0,284) | mat("Basalt",color=(0.31,0.337,0.345),roughness=0.81)
+edge = loft([(170.0,chip(66,15,10)),(184,chip(66,9,10)),(196,chip(61,4,7)),(202,chip(35,0.9,4))]) | rot(0,90,0) | move(0,0,284) | mat("Flint",color=(0.538,0.553,0.525),roughness=0.6)
+# Split bark binding below the head, and plaited cord through the fork.
+def turn(a,b,h) = cyl(a,h,segs=8) | scale(1,b/a,1)
+collar = turn(26,23,42) | move(-8,0,225) | mat("Bark",color=(0.30,0.16,0.089))
+_coil = turn(27,24,7.6) | bevel(top_rim,1.3) | mat("Flax",color=(0.688,0.537,0.339))
+inst(_coil, at=[(-8,0,209+i*7.3) for i in range(5)],rot=[(0,-2,0)],name="Neck")
+def wrap(dx,dz) = tube([(-9-dx,-17,230+dz),(-7-dx,-27,252+dz),(8-dx,-34,279+dz),(30-dx,-31,312+dz),(34-dx,-20,324+dz),(34-dx,0,328+dz),(34-dx,20,324+dz),(30-dx,31,312+dz),(8-dx,34,279+dz),(-7-dx,27,252+dz),(-9-dx,17,230+dz)],r=5.4,segs=5)
+lash1 = wrap(0,0) | mat("Flax",color=(0.688,0.537,0.339))
+lash2 = wrap(9,4) | mat("Twine",color=(0.586,0.402,0.221))
+lash3 = wrap(18,7) | mat("Flax",color=(0.688,0.537,0.339))
+def crossbind(dx) = tube([(-32+dx,-7,340),(-39+dx,-21,327),(-31+dx,-34,306),(7+dx,-38,267),(21+dx,-29,252),(19+dx,-14,246),(18+dx,0,244),(19+dx,14,246),(21+dx,29,252),(7+dx,38,267),(-31+dx,34,306),(-39+dx,21,327),(-32+dx,7,340)],r=5.3,segs=5)
+cross1 = crossbind(0) | mat("Twine",color=(0.586,0.402,0.221))
+cross2 = crossbind(11) | mat("Flax",color=(0.688,0.537,0.339))
+cap = turn(31,25,13) | move(-13,0,337) | mat("Twine",color=(0.586,0.402,0.221))
+# The grip leaves the shaft bare between the hand and the socket.
+grip = turn(18.6,15.5,131) | move(0,0,-8) | mat("Bark",color=(0.30,0.16,0.089))
+_strip = turn(19.4,16.4,14.1) | mat("Rush",color=(0.458,0.299,0.159))
+inst(_strip,at=[(0,0,-62+15*i) for i in range(8)],rot=[(3,-9,0)],name="Grip")
+_knot = turn(20,17,5) | mat("Twine",color=(0.586,0.402,0.221))
+inst(_knot,at=[(0,0,z) for z in [-75,-70,51,56]],name="GripEnd")

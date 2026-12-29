@@ -98,7 +98,7 @@ void fragment() {
 		paper -= .062 * line_at(min(grid.x,grid.y),.02);
 		// Leave room for the cartouche and the key.
 		float clear = smoothstep(23.,38.,edge) * smoothstep(28.,66.,sides.y);
-		float margin = pixel.y < sheet_size.y * .5 ? 221. : 183.;
+		float margin = pixel.y < sheet_size.y * .5 ? 221. : 242.;
 		float inset = (1. - smoothstep(margin,margin+42.,abs(p.x)));
 		clear *= mix(1.,smoothstep(70.,95.,sides.y),inset);
 		float scale_mark = length((pixel-vec2(sheet_size.x-151.,80.))*vec2(.37,1.));

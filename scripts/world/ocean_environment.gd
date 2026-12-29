@@ -3,9 +3,9 @@ extends Node3D
 @export var water_level: float = 0.0
 @export var max_floating_wood: int = 7
 @export var wood_spawn_interval: float = 8.5
-@export var max_fish: int = 28
-@export var fish_spawn_interval: float = 2.5
-@export var shark_count: int = 3
+@export var max_fish: int = 50
+@export var fish_spawn_interval: float = 0.85
+@export var shark_count: int = 8
 
 @export_group("Ciclo Dia/Noite")
 @export var night_fog_density: float = 0.004
@@ -17,7 +17,7 @@ const AUTOSAVE_SECONDS := 300.0
 const VoyageState := preload("res://scripts/world/voyage_state.gd")
 const FLOATING_WOOD_SCENE := preload("res://scenes/items/floating_wood.tscn")
 const FISH_SCENE := preload("res://scenes/creatures/fish.tscn")
-const SHARK_SCENE := preload("res://scenes/creatures/great_white_shark.tscn")
+const Territories := preload("res://scripts/world/shark_territories.gd")
 const Fish := preload("res://scripts/creatures/fish.gd")
 const GreatWhiteShark := preload("res://scripts/creatures/great_white_shark.gd")
 const DayNightCycle := preload("res://scripts/world/day_night_cycle.gd")
@@ -34,7 +34,8 @@ const SeaFloor := preload("res://scripts/world/seafloor_generator.gd")
 
 var _spawn_timer: float = 0.0
 var _fish_spawn_timer: float = 0.0
-var _fish_container: Node3D = null
+var soundscape := preload("res://scripts/world/sea_audio.gd").new()
+var _fish_container := Territories.new()
 var voyages := Slots.new()
 var elapsed := 0.0
 var _since_save := 0.0
@@ -81,19 +82,50 @@ func _tick_autosave(delta: float) -> void:
 
 
 func _ready() -> void:
+	for id: String in sea_floor.layout.sites:
+		player.sea_chart.logbook.bosses[id].center = sea_floor.layout.sites[id]
 	ocean_mesh.global_position.y = water_level
 	_apply_atmosphere(water_level, day_night.night_factor)
 	shark_hunt_timer.timeout.connect(_start_periodic_shark_hunt)
-	_fish_container = Node3D.new()
 	_fish_container.name = "MarineLifeContainer"
+	add_child(soundscape)
 	add_child(_fish_container)
+	if sea_floor.layout.generation >= 2:
+		_place_flotsam()
 	call_deferred("_spawn_initial_fish_population")
-	if _resume_data.is_empty():
-		call_deferred("_spawn_sharks")
-	else:
+	if not _resume_data.is_empty():
 		elapsed = _resume_data.get("elapsed", 0.0)
 		VoyageState.restore(self, _resume_data)
 		_resume_data = {}
+	else:
+		var chest: Node = player.raft.get_node("StarterChest")
+		chest.store("canteen", 1)
+		chest.store("fiber", 2)
+		chest.store("compass", 1)
+
+
+func _place_flotsam() -> void:
+	# The barrel marks the heading of the wreck, even after reloading. Only
+	# planks drift, so their saved positions take precedence on a return trip.
+	var wreck := sea_floor.layout.wreck
+	var rng := RandomNumberGenerator.new()
+	rng.seed = sea_floor.world_seed ^ 60419
+	var heading := wreck.angle()
+	var barrel := floating_debris_container.get_node("FloatingBarrel") as Node3D
+	var marker := wreck.normalized() * rng.randf_range(6.4, 9.0)
+	barrel.position = Vector3(marker.x, water_level, marker.y)
+	player.inventory_menu.set_wreck_hint(wreck)
+	if not _resume_data.is_empty():
+		return
+	var index := 0
+	for item: Node3D in floating_debris_container.get_children():
+		if item == barrel:
+			continue
+		index += 1
+		var a := heading + index * TAU / 6.0 + rng.randf_range(-0.24, 0.24)
+		var point := Vector2.from_angle(a) * rng.randf_range(5.6, 13.5)
+		item.position = Vector3(point.x, water_level, point.y)
+		item.rotation.y = rng.randf_range(-PI, PI)
 
 
 func _process(delta: float) -> void:
@@ -115,22 +147,6 @@ func _process(delta: float) -> void:
 	_tick_autosave(delta)
 
 
-func _spawn_sharks() -> void:
-	var radii: Array[float] = [22.0, 32.0, 42.0]
-	var depths: Array[float] = [-11.5, -15.5, -18.5]
-	for i in range(shark_count):
-		var shark := SHARK_SCENE.instantiate() as GreatWhiteShark
-		var angle: float = float(i) * (TAU / float(maxi(shark_count, 1))) + 0.6
-		var rad: float = radii[i % radii.size()]
-		var dep: float = depths[i % depths.size()]
-		var pos := Vector3(cos(angle) * rad, dep, sin(angle) * rad)
-		if _fish_container:
-			_fish_container.add_child(shark)
-		else:
-			add_child(shark)
-		shark.setup_shark(pos, rad, dep)
-
-
 func _start_periodic_shark_hunt() -> void:
 	if not player or player.get("is_dead"):
 		return
@@ -138,6 +154,8 @@ func _start_periodic_shark_hunt() -> void:
 	var nearest_shark: GreatWhiteShark
 	var nearest_distance: float = INF
 	for shark: GreatWhiteShark in get_tree().get_nodes_in_group("shark"):
+		if shark.is_queued_for_deletion():
+			continue
 		if shark.state != GreatWhiteShark.SharkState.PATROL_DEEP:
 			return
 		var distance: float = shark.global_position.distance_squared_to(player.global_position)
@@ -150,8 +168,11 @@ func _start_periodic_shark_hunt() -> void:
 
 
 func _spawn_initial_fish_population() -> void:
+	if not is_inside_tree():
+		return
+	_fish_container.refresh()
 	var remaining: int = max_fish
-	for school in range(6):
+	for school in range(8):
 		if remaining <= 0:
 			break
 		remaining -= _spawn_school(mini(remaining, 5), true)
@@ -162,13 +183,20 @@ func _process_fish_spawner(delta: float) -> void:
 	if _fish_spawn_timer < fish_spawn_interval:
 		return
 	_fish_spawn_timer = 0.0
+	_fish_container.refresh()
 
 	var retained: int = 0
 	for fish: Fish in get_tree().get_nodes_in_group("fish"):
 		var position: Vector3 = fish.global_position
-		if position.distance_to(player.global_position) > 78.0 or absf(position.y - player.global_position.y) > 31.0:
+		var d2 := position.distance_squared_to(player.global_position)
+		if d2 > 46.0 * 46.0 or absf(position.y - player.global_position.y) > 26.0:
 			fish.queue_free()
 		else:
+			# Keep the player's per-frame pickup scan local, too.
+			if d2 < 16.0 * 16.0 and not fish.is_in_group("interactable"):
+				fish.add_to_group("interactable")
+			elif d2 >= 16.0 * 16.0 and fish.is_in_group("interactable"):
+				fish.remove_from_group("interactable")
 			retained += 1
 	if retained < max_fish:
 		_spawn_school(mini(max_fish - retained, randi_range(3, 6)), false)
@@ -178,12 +206,12 @@ func _spawn_school(count: int, initial: bool) -> int:
 	var focus := Vector2(player.global_position.x, player.global_position.z)
 	var view_y: float = minf(player.global_position.y, water_level - 5.0)
 	for attempt in range(14):
-		var distance: float = randf_range(7.0, 31.0 if initial else 37.0)
+		var distance: float = randf_range(6.0, 28.0) if initial else randf_range(17.0, 32.0)
 		var center: Vector2 = focus + Vector2.from_angle(randf() * TAU) * distance
 		if not sea_floor.has_terrain_at(center):
 			continue
 		var top: float = minf(water_level - 2.0, view_y + 7.0)
-		var bottom: float = maxf(view_y - 13.0, sea_floor.get_seafloor_height(center.x, center.y) + 2.0)
+		var bottom: float = maxf(view_y - 13.0, sea_floor.get_swim_floor(center.x, center.y) + 2.0)
 		if top - bottom < 1.8:
 			continue
 		var y: float = randf_range(bottom, top)
@@ -193,7 +221,7 @@ func _spawn_school(count: int, initial: bool) -> int:
 		var spawned: int = 0
 		for i in range(count):
 			var point: Vector2 = center + Vector2.from_angle(randf() * TAU) * randf_range(0.3, 2.75)
-			var spawn_bottom: float = maxf(sea_floor.get_seafloor_height(point.x, point.y) + 1.2, water_level - depth_band.y)
+			var spawn_bottom: float = maxf(sea_floor.get_swim_floor(point.x, point.y) + 1.2, water_level - depth_band.y)
 			var spawn_top: float = water_level - depth_band.x
 			if spawn_bottom > spawn_top or not sea_floor.has_terrain_at(point):
 				continue

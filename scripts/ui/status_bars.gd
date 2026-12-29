@@ -12,11 +12,17 @@ var _hunger: TextureProgressBar
 var _thirst: TextureProgressBar
 var _normal_frame: StyleBoxFlat
 var _low_frame: StyleBoxFlat
+var _ascent_frame: StyleBoxFlat
+var _pulse := 0.0
+var ascent_warning := false
 
 
 func _ready() -> void:
 	_normal_frame = _make_frame(Color(0.31, 0.46, 0.58, 0.72))
 	_low_frame = _make_frame(LOW_COLOR)
+	_ascent_frame = _make_frame(Color.GOLD)
+	_ascent_frame.set_border_width_all(2)
+	set_process(false)
 	_health = _add_status("Vida", HEART)
 	_oxygen = _add_status("Oxigênio", BUBBLE)
 	_hunger = _add_status("Fome", DRUMSTICK)
@@ -24,11 +30,26 @@ func _ready() -> void:
 
 
 func update_stats(health: float, max_health: float, oxygen: float, max_oxygen: float,
-		hunger: float, max_hunger: float, thirst: float, max_thirst: float) -> void:
+		hunger: float, max_hunger: float, thirst: float, max_thirst: float, ascent_seconds := 0.0) -> void:
 	_update_status(_health, health, max_health, Color(0.91, 0.30, 0.39), 25)
 	_update_status(_oxygen, oxygen, max_oxygen, Color(0.35, 0.69, 0.96), 12)
-	_update_status(_hunger, hunger, max_hunger, Color(0.94, 0.63, 0.26), 20)
-	_update_status(_thirst, thirst, max_thirst, Color(0.24, 0.80, 0.73), 20)
+	var warn := ascent_seconds > 0.0 and oxygen <= ascent_seconds + 4.0
+	if warn != ascent_warning:
+		ascent_warning = warn
+		set_process(warn)
+		_pulse = 0.0
+		var frame := _low_frame if oxygen <= max_oxygen * 0.12 else _normal_frame
+		_oxygen.get_parent().add_theme_stylebox_override("panel", _ascent_frame if warn else frame)
+	_update_status(_hunger, hunger, max_hunger, Color(0.94, 0.63, 0.26), 25)
+	_update_status(_thirst, thirst, max_thirst, Color(0.24, 0.80, 0.73), 25)
+
+
+func _process(delta: float) -> void:
+	if get_tree().paused:
+		return
+	_pulse += delta
+	var hue := LOW_COLOR if _oxygen.value <= 12.0 else Color("ffbf55")
+	_ascent_frame.border_color = Color(hue, 0.72 + 0.28 * sin(_pulse * 6.0))
 
 
 func _make_frame(border: Color) -> StyleBoxFlat:
@@ -83,6 +104,8 @@ func _update_status(bar: TextureProgressBar, value: float, maximum: float,
 
 	var panel := bar.get_parent() as PanelContainer
 	var frame: StyleBoxFlat = _low_frame if is_low else _normal_frame
+	if bar == _oxygen and ascent_warning:
+		frame = _ascent_frame
 	if panel.get_theme_stylebox("panel") != frame:
 		panel.add_theme_stylebox_override("panel", frame)
 

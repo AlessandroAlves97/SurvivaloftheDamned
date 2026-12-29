@@ -12,7 +12,7 @@ var elapsed := 0.0
 
 
 static func edible(id: String) -> bool:
-	return Catalog.FRUITS.has(id) or id == "fish" or id == "cooked_fish"
+	return Catalog.FRUITS.has(id) or Catalog.SEAFOOD.has(id)
 
 
 func start(id: String) -> void:
@@ -61,6 +61,7 @@ static func fit_fruit(model: MeshInstance3D, id: String) -> void:
 
 static func curl(id: String) -> float:
 	match id:
+		"shark_meat", "cooked_shark_meat": return -9.0
 		"coconut": return -23.0
 		"banana": return -42.0
 		"apple": return -30.0

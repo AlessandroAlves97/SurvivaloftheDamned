@@ -1,8 +1,11 @@
 extends RefCounted
 
 ## Saved games only contain data. The scene and every resource come from the project.
-const VERSION := 1
+const VERSION := 3
+const Layout := preload("res://scripts/world/voyage_layout.gd")
 const MAX_BYTES := 32 * 1024 * 1024
+# A newer save is intact. Never roll it back to an unrelated older backup.
+const UNSUPPORTED := {"unsupported": true}
 
 
 static func _read(path: String) -> Dictionary:
@@ -20,23 +23,65 @@ static func _read(path: String) -> Dictionary:
 	if json.parse(envelope.payload) != OK or not json.data is Dictionary:
 		return {}
 	var state: Dictionary = json.data
-	if state.get("version") != VERSION or not state.has_all(["stamp", "player", "raft", "islands", "chart",
+	if _number(state.get("version")) and state.version > VERSION:
+		return UNSUPPORTED
+	if _number(state.get("generation")) and state.generation > Layout.GENERATION:
+		return UNSUPPORTED
+	if (state.get("version") != 1 and state.get("version") != 2 and state.get("version") != VERSION) or not state.has_all(["stamp", "player", "raft", "islands", "chart",
 			"hour", "chests", "barrel", "planks", "sharks", "hunt", "spawn", "spears"]):
+		return {}
+	if state.version == 1:
+		state.world_seed = 0
+		state.generation = 1
+	var generation = state.get("generation")
+	if (generation != 1 and generation != 2 and generation != Layout.GENERATION) or not _number(state.get("world_seed")):
+		return {}
+	if state.world_seed < 0 or state.world_seed > 0x7ffffffe or state.world_seed != int(state.world_seed):
 		return {}
 	if not state.player is Dictionary or not state.player.has_all(["pos", "hotbar", "inventory", "slot"]):
 		return {}
 	if not state.player.hotbar is Array or state.player.hotbar.size() != 6 or not state.player.inventory is Dictionary:
 		return {}
+	if not state.chests is Dictionary or not state.raft is Dictionary or not state.get("deposits", {}) is Dictionary:
+		return {}
+	for record: Variant in state.get("deposits", {}).values():
+		if not record is Dictionary or not _number(record.get("left")) or record.left < 0 or record.left > 6:
+			return {}
+		if (record.left == 0 or record.has("due")) and not _number(record.get("due")):
+			return {}
+	if not state.spears is Array or not _valid_vector(state.player.pos):
+		return {}
+	for spear in state.spears:
+		if not spear is Dictionary or not spear.has_all(["raft", "slot", "pos", "rot"]):
+			return {}
+		if not _valid_vector(spear.pos) or not _valid_vector(spear.rot) or not _number(spear.slot):
+			return {}
+		if spear.has("flight"):
+			var flight = spear.flight
+			if not flight is Dictionary or not _valid_vector(flight.get("tip")) or not _valid_vector(flight.get("velocity")) or not _number(flight.get("elapsed")):
+				return {}
+	# Version 1 only recorded settled spears. No flight field means settled.
+	if state.version < 3:
+		_upgrade_containers(state)
+	state.version = VERSION
 	return state
+
+
+static func _number(value: Variant) -> bool:
+	return (value is float or value is int) and is_finite(value)
+
+
+static func _valid_vector(value: Variant) -> bool:
+	return value is Array and value.size() == 3 and _number(value[0]) and _number(value[1]) and _number(value[2])
 
 
 static func read(path: String) -> Dictionary:
 	var data := _read(path)
 	if data.is_empty():
 		data = _read(path + ".bak")
-		if not data.is_empty():
+		if not data.is_empty() and data != UNSUPPORTED:
 			data.backup = true
-	return data
+	return {} if data == UNSUPPORTED else data
 
 
 static func write(path: String, state: Dictionary) -> Error:
@@ -58,12 +103,17 @@ static func write(path: String, state: Dictionary) -> Error:
 	file.flush()
 	error = file.get_error()
 	file.close()
-	if error != OK or _read(temp).is_empty():
+	var verified := _read(temp)
+	if error != OK or verified.is_empty() or verified == UNSUPPORTED:
 		DirAccess.remove_absolute(temp)
 		return ERR_FILE_CANT_WRITE
 
 	# Only rotate verified files. Never replace a healthy backup with a broken primary.
-	if not _read(path).is_empty():
+	var previous := _read(path)
+	if previous == UNSUPPORTED:
+		DirAccess.remove_absolute(temp)
+		return ERR_UNAVAILABLE
+	if not previous.is_empty():
 		error = DirAccess.rename_absolute(path, path + ".bak")
 	elif FileAccess.file_exists(path):
 		error = DirAccess.remove_absolute(path)
@@ -72,3 +122,28 @@ static func write(path: String, state: Dictionary) -> Error:
 	if error != OK:
 		DirAccess.remove_absolute(temp)
 	return error
+
+
+# Old inventories may hold more than one flask. Preserve their contents and
+# positions, including the one currently being distilled, without issuing extras.
+const LEGACY_FLASKS := {"water_bottle": "canteen", "empty_bottle": "empty_canteen", "salt_bottle": "salt_canteen"}
+
+
+static func _upgrade_containers(state: Dictionary) -> void:
+	var stacks := [state.player.inventory]
+	for chest in state.chests.values():
+		stacks.append(chest.items)
+	for part in state.raft.get("furniture", []):
+		if part.item == "chest" and part.has("state"):
+			stacks.append(part.state.items)
+		elif part.item == "campfire" and part.get("state", {}).get("food") == "salt_bottle":
+			part.state.food = "salt_canteen"
+	for items in stacks:
+		for old: String in LEGACY_FLASKS:
+			if items.has(old):
+				var id: String = LEGACY_FLASKS[old]
+				items[id] = int(items.get(id, 0)) + int(items[old])
+				items.erase(old)
+	for i in state.player.hotbar.size():
+		var item = state.player.hotbar[i]
+		state.player.hotbar[i] = LEGACY_FLASKS.get(item, item)

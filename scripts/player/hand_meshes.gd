@@ -55,7 +55,7 @@ func build(arm: Node3D, hand: Node3D, sections: Array[MeshInstance3D], left: boo
 	_thumb_rest = _skeleton.get_bone_rest(_digits[4].x).basis.get_rotation_quaternion()
 
 
-func flex(curl: float, reach: float = 1.0, handle: Node3D = null, cupped := false) -> void:
+func flex(curl: float, reach: float = 1.0, handle: Node3D = null, cupped := false, grip_angle := 0.0) -> void:
 	var palm := _hand.basis
 	_model.transform = Transform3D(_reflection, _hand.position)
 	if handle:
@@ -65,6 +65,9 @@ func flex(curl: float, reach: float = 1.0, handle: Node3D = null, cupped := fals
 		var back := Vector3.BACK.slide(across).normalized()
 		if not back.is_zero_approx():
 			palm = Basis(across, back.cross(across), back)
+			# Rotate around the centre of the grasp, keeping the hilt in the palm.
+			if not is_zero_approx(grip_angle):
+				palm = palm.rotated(palm.y, grip_angle)
 			var wrist := _hand.transform * handle.position - palm * GRIP_OFFSET
 			var forearm := wrist - (_hand.position + Vector3.BACK * FOREARM_LENGTH)
 			var turn := Basis(Quaternion(Vector3.FORWARD, forearm.normalized()))

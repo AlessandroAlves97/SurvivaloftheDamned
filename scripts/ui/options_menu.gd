@@ -38,6 +38,8 @@ func _ready() -> void:
 	$SensSlider.value_changed.connect(_adjust)
 	$FovSlider.value_changed.connect(_adjust)
 	$Volume.value_changed.connect(_set_volume)
+	$WorldVolume.value_changed.connect(_update_world_audio)
+	$Shake.toggled.connect(func(_enabled): _dirty = true)
 	$Graphics.item_selected.connect(_select_graphics)
 	tabs.add_tab("Geral")
 	tabs.add_tab("Atalhos")
@@ -50,6 +52,7 @@ func _ready() -> void:
 func setup(settings: Bindings) -> void:
 	bindings = settings
 	_load_profile()
+	_apply_world_audio()
 	if not has_profile:
 		_update_general()
 	for action: String in Bindings.DEFAULTS:
@@ -67,6 +70,10 @@ func setup(settings: Bindings) -> void:
 func _load_profile() -> void:
 	var config := ConfigFile.new()
 	if config.load(profile_path) == OK:
+		var world_level = config.get_value("audio", "world", 60.0)
+		if world_level is float and is_finite(world_level):
+			$WorldVolume.set_value_no_signal(world_level)
+		$Shake.set_pressed_no_signal(config.get_value("video", "shake", true) == true)
 		var level = config.get_value("audio", "menu", 45.0)
 		if level is float and is_finite(level):
 			$Volume.set_value_no_signal(level)
@@ -84,6 +91,22 @@ func apply_general(sens: float, fov: float, preset: int) -> void:
 	$FovSlider.set_value_no_signal(fov)
 	$Graphics.select(clampi(preset, 0, $Graphics.item_count - 1))
 	_update_general()
+
+
+func shake_enabled() -> bool:
+	return $Shake.button_pressed
+
+
+func _update_world_audio(_value: float) -> void:
+	_dirty = true
+	_apply_world_audio()
+
+
+func _apply_world_audio() -> void:
+	$WorldVolumeLabel.text = "Som da partida   %d%%" % roundi($WorldVolume.value)
+	var bus := AudioServer.get_bus_index("Partida")
+	AudioServer.set_bus_mute(bus, $WorldVolume.value <= 0.0)
+	AudioServer.set_bus_volume_linear(bus, maxf(0.0001, $WorldVolume.ratio))
 
 
 func _set_volume(_value: float) -> void:
@@ -119,6 +142,8 @@ func save_profile() -> void:
 		return
 	var config := ConfigFile.new()
 	config.set_value("audio", "menu", $Volume.value)
+	config.set_value("audio", "world", $WorldVolume.value)
+	config.set_value("video", "shake", $Shake.button_pressed)
 	config.set_value("video", "sensitivity", $SensSlider.value)
 	config.set_value("video", "fov", $FovSlider.value)
 	config.set_value("video", "preset", $Graphics.selected)
@@ -251,7 +276,7 @@ func _on_visibility() -> void:
 
 
 func _show_tab(index: int) -> void:
-	for node: Control in [$SensLabel, $SensSlider, $FovLabel, $FovSlider, $VolumeLabel, $Volume, $Graphics]:
+	for node: Control in [$SensLabel, $SensSlider, $FovLabel, $FovSlider, $VolumeLabel, $Volume, $WorldVolumeLabel, $WorldVolume, $Shake, $Graphics]:
 		node.visible = index == 0
 	$Shortcuts.visible = index == 1
 	if index == 1:

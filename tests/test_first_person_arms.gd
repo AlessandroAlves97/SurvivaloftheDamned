@@ -98,5 +98,49 @@ func _run() -> void:
 		var across := plank.global_basis.z.normalized()
 		var fingers := _point(right, "Digit3A") - _point(right, "Digit0A")
 		_check(absf(across.dot(fingers.normalized())) > 0.98, "comprimento da madeira atravessa a mão")
+	player.receive_resources({"dagger": 1}, "")
+	player._select_hotbar_slot(player.hotbar.find("dagger"))
+	var blade: MeshInstance3D = player._held_weapons.dagger.get_child(0)
+	player._start_swing("dagger")
+	var timing: Vector3 = player.WEAPON_SWINGS.dagger
+	var ready_tip := Vector3.ZERO
+	for t: float in [0.0, timing.y, lerpf(timing.y, timing.z, 0.5), timing.z, timing.x]:
+		player._tool_swing_elapsed = t
+		player._animate_first_person_hands(1.0 / 60.0)
+		hand = right.get_bone_global_pose(right.find_bone("Palm")) * rest.affine_inverse()
+		var grip := blade.to_local(right.to_global(hand * Hands.GRIP_OFFSET))
+		_check(blade.is_visible_in_tree() and grip.length() < 0.002, "cabo da adaga na mão durante o golpe")
+		var tip := blade.to_global(Vector3(0, 0, blade.get_aabb().position.z))
+		if t == timing.y:
+			ready_tip = tip
+		if t > timing.y and t <= timing.z:
+			var edge := -blade.global_basis.z.normalized()
+			_check(edge.dot(ready_tip.direction_to(tip)) > 0.96, "a ponta avança no eixo da lâmina")
+		if t == timing.z:
+			var elbow := _point(right, "Elbow")
+			var wrist := right.to_global(hand.origin)
+			var upper: Vector3 = elbow - arms._shoulder(1, player.camera.global_position, player.camera.global_basis)
+			var forearm := wrist - elbow
+			var palm_dir := right.global_basis * hand.basis * Vector3.FORWARD
+			_check(upper.angle_to(forearm) < deg_to_rad(18), "cotovelo quase alinhado na extensão")
+			_check(forearm.angle_to(palm_dir) < deg_to_rad(22), "punho acompanha o antebraço")
+			_check(blade.global_basis.z.normalized().dot(player.camera.global_basis.z) > 0.60, "lâmina aponta para a frente no contato")
+			_check(player.camera.to_local(ready_tip).z - player.camera.to_local(tip).z > 0.15, "estocada tem avanço em profundidade")
+			var aim: Vector3 = player.camera.to_local(tip)
+			_check(aim.z < -0.5 and Vector2(aim.x, aim.y).length() < 0.01, "ponta alinhada à mira no acerto")
+	player._swinging_tool = ""
+	for flask: String in ["canteen", "empty_canteen", "salt_canteen"]:
+		player.receive_resources({flask: 1}, "")
+		player._assign_hotbar_item(flask, 5)
+		player._select_hotbar_slot(5)
+		for swim: bool in [false, true]:
+			player.is_swimming = swim
+			player._animate_first_person_hands(0.5)
+			var vessel: Node3D = player._canteen
+			var thumb := vessel.to_local(_point(right, "ThumbC"))
+			var index := vessel.to_local(_point(right, "Digit0C"))
+			_check(vessel.visible and thumb.z > 0.035 and index.z < -0.03, "polegar e indicador em lados opostos do cantil")
+			_check(thumb.z < 0.057 and index.z > -0.059 and absf(thumb.x) < 0.07 and absf(index.x) < 0.07, "dedos junto ao corpo do cantil")
+			_check(vessel.global_basis.y.normalized().dot(player.camera.global_basis.y) > 0.85, "gargalo para cima")
 	print("Braços — %d verificações, %d falhas" % [checks, failures])
 	quit(1 if failures else 0)

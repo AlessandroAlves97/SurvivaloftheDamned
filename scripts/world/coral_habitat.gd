@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Waters := preload("res://scripts/world/apex_waters.gd")
+
 const CORAL_SHADER := preload("res://shaders/coral.gdshader")
 const REEF_COLORS: Array[Color] = [Color(1.0, 0.39, 0.30), Color(1.0, 0.69, 0.28), Color(0.78, 0.31, 0.66), Color(0.22, 0.82, 0.69)]
 const SHELF_COLORS: Array[Color] = [Color(0.49, 0.74, 0.79), Color(0.66, 0.53, 0.88), Color(0.86, 0.51, 0.39)]
@@ -47,14 +49,18 @@ func _init() -> void:
 	_meshes.append(_finish(surface, 0.54))
 
 
-func populate(chunk: Node3D, chunk_key: Vector2i, extent: float, height_at: Callable) -> void:
+func populate(chunk: Node3D, chunk_key: Vector2i, extent: float, height_at: Callable, layout: RefCounted) -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(chunk_key) ^ 601847
+	rng.seed = hash(chunk_key) ^ 601847 ^ layout.world_seed
 	var positions: Array[Array] = [[], [], []]
 	var origin := Vector2(chunk.position.x, chunk.position.z)
 	for patch in range(9):
 		var center := Vector2(rng.randf_range(5.0, extent - 5.0), rng.randf_range(5.0, extent - 5.0))
 		var base_point: Vector2 = origin + center
+		if layout.in_passage(base_point):
+			continue
+		if Waters.nearest_squared(base_point, layout.sites) < Waters.CLEAR_RADIUS * Waters.CLEAR_RADIUS:
+			continue
 		var depth: float = -height_at.call(base_point.x, base_point.y)
 		if depth < 2.4 or (depth > 70.0 and rng.randf() > 0.45):
 			continue
@@ -70,6 +76,22 @@ func populate(chunk: Node3D, chunk_key: Vector2i, extent: float, height_at: Call
 			var size: float = rng.randf_range(0.65, 1.95) * (1.25 if form == 2 else 1.0)
 			var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * size)
 			positions[form].append(Transform3D(basis, Vector3(point.x, floor_y - 0.08, point.y)))
+
+	# Mark both mouths with low, luminous colonies. Share the reef draw call
+	# and leave the middle clear even where the entrance crosses a tile seam.
+	for cave: Dictionary in layout.caves_by_tile.get(chunk_key, []):
+		if Vector2i((cave.pos / extent).floor()) != chunk_key:
+			continue
+		rng.seed = cave.seed ^ 9283
+		for end in [-1.0, 1.0]:
+			for side in [-1.0, 1.0]:
+				for i in 4:
+					var x: float = side * (cave.width * 0.55 + rng.randf_range(1.2, 2.7))
+					var z: float = end * (cave.length * 0.5 + rng.randf_range(0.7, 1.9))
+					var local: Vector2 = cave.pos + Vector2(x, z).rotated(-cave.yaw) - origin
+					var scale := rng.randf_range(0.55, 1.44)
+					var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * scale)
+					positions[2].append(Transform3D(basis, Vector3(local.x, height_at.call(local.x + origin.x, local.y + origin.y) - 0.18, local.y)))
 
 	for form in range(_meshes.size()):
 		if positions[form].is_empty():

@@ -1,5 +1,14 @@
 extends RefCounted
 
+const SEAFOOD := {
+	"fish": {"hunger": 30.0, "health": 5.0, "thirst": 5.0},
+	"cooked_fish": {"hunger": 55.0, "health": 8.0, "thirst": 0.0},
+	"shark_meat": {"hunger": 20.0, "health": 0.0, "thirst": 0.0},
+	"cooked_shark_meat": {"hunger": 70.0, "health": 12.0, "thirst": 0.0},
+}
+const ROASTS := {"fish": "cooked_fish", "shark_meat": "cooked_shark_meat"}
+const CANTEENS := ["canteen", "empty_canteen", "salt_canteen"]
+const ORE_COLORS := {"copper": "439c79", "tin": "957857", "iron": "b75739", "titanium": "666984"}
 const ITEMS := {
 	"wood": {
 		"name": "Madeira",
@@ -11,6 +20,16 @@ const ITEMS := {
 		"description": "Peixe fresco do recife. Comer recupera 30 pontos de fome. Também serve de isca na criação da vara.",
 		"icon": preload("res://assets/ui/items/fish.png"),
 	},
+	"shark_meat": {
+		"name": "Carne de Tubarão",
+		"description": "Uma posta crua. Equipe e use a fogueira acesa para assar. Recupera 20 de saciedade crua ou 70 depois de assada.",
+		"icon": preload("res://assets/ui/items/shark_meat.png"),
+	},
+	"cooked_shark_meat": {
+		"name": "Carne de Tubarão Assada",
+		"description": "Dourada na brasa. Recupera 70 de saciedade e 12 de vida.",
+		"icon": preload("res://assets/ui/items/cooked_shark_meat.png"),
+	},
 	"paddle": {
 		"name": "Remo",
 		"description": "Reme pela borda esquerda ou direita do convés. Segure [Clique Esq.] para avançar e virar para o lado da remada ou [Dir.] para dar ré.",
@@ -21,10 +40,25 @@ const ITEMS := {
 		"description": "Guarda até 50 itens. Equipe na HotBar e use [Clique Esq.] em uma área livre do convés para posicioná-lo.",
 		"icon": preload("res://assets/ui/items/chest.png"),
 	},
-	"water_bottle": {
-		"name": "Garrafa de água",
+	"canteen": {
+		"name": "Cantil metálico · água potável",
 		"description": "Uma dose de água potável. Equipe e pressione [G] para recuperar 40% da hidratação e 5% da vida máximas.",
-		"icon": preload("res://assets/ui/items/water_bottle.png"),
+		"icon": preload("res://assets/ui/items/canteen.svg"),
+	},
+	"empty_canteen": {
+		"name": "Cantil metálico · vazio",
+		"description": "Use [G] na chuva para captar água potável ou na água para encher com água salgada.",
+		"icon": preload("res://assets/ui/items/canteen.svg"),
+	},
+	"salt_canteen": {
+		"name": "Cantil metálico · água salgada",
+		"description": "Equipe e use [E] na fogueira com destilador. Use [G] para descartar a água.",
+		"icon": preload("res://assets/ui/items/canteen.svg"),
+	},
+	"distiller": {
+		"name": "Destilador de bordo",
+		"description": "Procure o projeto no baú do naufrágio perto do ponto de partida. Equipe e use [E] para instalar numa fogueira livre.",
+		"icon": preload("res://assets/ui/items/distiller.svg"),
 	},
 	"fishing_rod": {
 		"name": "Vara de pesca",
@@ -40,6 +74,31 @@ const ITEMS := {
 		"name": "Fibra vegetal",
 		"description": "Folhas resistentes colhidas nas ilhas. Servem para amarrar peças na fabricação de equipamentos.",
 		"icon": preload("res://assets/ui/items/fiber.png"),
+	},
+	"copper": {
+		"name": "Minério de cobre",
+		"description": "A crosta verde denuncia o cobre na rocha. Extraído nas grutas com a picareta de pedra.",
+		"icon": preload("res://assets/ui/items/copper.svg"),
+	},
+	"tin": {
+		"name": "Minério de estanho",
+		"description": "Cristais castanhos de cassiterita. Encontrados em galerias submersas.",
+		"icon": preload("res://assets/ui/items/tin.svg"),
+	},
+	"iron": {
+		"name": "Minério de ferro",
+		"description": "Uma faixa de hematita. Exige uma ferramenta de mineração mais resistente.",
+		"icon": preload("res://assets/ui/items/iron.svg"),
+	},
+	"titanium": {
+		"name": "Minério de titânio",
+		"description": "Ilmenita de águas profundas. Exige equipamento de mineração avançado.",
+		"icon": preload("res://assets/ui/items/titanium.svg"),
+	},
+	"clay": {
+		"name": "Argila",
+		"description": "Extraída com a picareta ao quebrar rochas nas ilhas. As maiores rendem o suficiente para moldar o destilador de bordo.",
+		"icon": preload("res://assets/ui/items/stone.png"),
 	},
 	"stone": {
 		"name": "Pedra",
@@ -88,7 +147,7 @@ const ITEMS := {
 	},
 	"compass": {
 		"name": "Bússola náutica",
-		"description": "Resgatada de um acampamento abandonado. Equipe na barra rápida. A ponta vermelha aponta para o norte e a marca na borda indica seu rumo.",
+		"description": "Instrumento de navegação resgatado do naufrágio. Equipe na barra rápida. A ponta vermelha aponta para o norte e a marca na borda indica seu rumo.",
 		"icon": preload("res://assets/ui/items/compass.png"),
 	},
 	"coconut": {
@@ -135,7 +194,6 @@ const RECIPES := {
 	"pickaxe": {"wood": 3, "fiber": 2, "stone": 2},
 	"paddle": {"wood": 4},
 	"chest": {"wood": 6},
-	"water_bottle": {"wood": 2},
 	"fishing_rod": {"wood": 3, "fish": 1},
 	"helm": {"wood": 6},
 	"deck_tile": {"wood": 5, "fiber": 1},
@@ -143,11 +201,14 @@ const RECIPES := {
 	"campfire": {"wood": 4},
 	"dagger": {"wood": 1, "stone": 2, "fiber": 1},
 	"spear": {"wood": 3, "stone": 1, "fiber": 2},
+	"distiller": {"wood": 2, "clay": 2, "fiber": 3},
 }
-const UNIQUE_CRAFTS := ["axe", "pickaxe", "paddle", "water_bottle", "fishing_rod", "helm", "dagger"]
+const UNIQUE_CRAFTS := ["axe", "pickaxe", "paddle", "fishing_rod", "helm", "dagger"]
 
 
-static func can_craft(item_id: String, inventory: Dictionary, installed: Array[String]) -> bool:
+static func can_craft(item_id: String, inventory: Dictionary, installed: Array[String], knows_distiller := false) -> bool:
+	if item_id == "distiller" and not knows_distiller:
+		return false
 	if item_id in installed:
 		return false
 	if not RECIPES.has(item_id) or (item_id in UNIQUE_CRAFTS and int(inventory.get(item_id, 0)) > 0):

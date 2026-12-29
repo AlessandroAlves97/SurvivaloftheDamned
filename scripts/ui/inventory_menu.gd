@@ -11,6 +11,7 @@ signal craft_requested(item_id: String)
 signal consume_requested(item_id: String)
 signal close_requested
 
+var _distiller_slot: ItemSlot
 var _hotkeys := PackedStringArray()
 var _selected_item: String = ""
 var _bag_slots: Array[ItemSlot] = []
@@ -69,7 +70,7 @@ func show_crafted_feedback() -> void:
 	_craft_feedback.text = "Item criado."
 
 
-func refresh(inventory: Dictionary, hotbar: Array[String], active_index: int, installed: Array[String]) -> void:
+func refresh(inventory: Dictionary, hotbar: Array[String], active_index: int, installed: Array[String], knows_distiller := false) -> void:
 	if _selected_item in hotbar or int(inventory.get(_selected_item, 0)) <= 0:
 		_selected_item = ""
 
@@ -81,7 +82,7 @@ func refresh(inventory: Dictionary, hotbar: Array[String], active_index: int, in
 		var slot := _bag_slots[bag_index]
 		slot.set_item(item_id, str(count))
 		slot.set_highlighted(item_id == _selected_item)
-		if Catalog.FRUITS.has(item_id) or item_id == "fish" or item_id == "cooked_fish":
+		if Catalog.FRUITS.has(item_id) or Catalog.SEAFOOD.has(item_id):
 			slot.tooltip_text += "\nClique direito para comer."
 		bag_index += 1
 
@@ -97,8 +98,10 @@ func refresh(inventory: Dictionary, hotbar: Array[String], active_index: int, in
 
 	for item_id: String in Catalog.RECIPES:
 		var button: Button = _recipe_buttons[item_id]
-		button.disabled = not Catalog.can_craft(item_id, inventory, installed)
+		button.disabled = not Catalog.can_craft(item_id, inventory, installed, knows_distiller)
 		button.text = "No convés" if item_id in installed else "Criar"
+		if item_id == "distiller" and not knows_distiller:
+			button.text = "Projeto no naufrágio"
 		var ingredients: Dictionary = Catalog.RECIPES[item_id]
 		for ingredient: String in ingredients:
 			var count: int = int(inventory.get(ingredient, 0))
@@ -151,6 +154,8 @@ func _build_recipes() -> void:
 		arrow.modulate = Color(0.64, 0.79, 0.84)
 		materials.add_child(arrow)
 		var product := _new_slot(materials, Vector2(52, 54))
+		if item_id == "distiller":
+			_distiller_slot = product
 		product.set_item(item_id)
 		product.set_highlighted(true)
 
@@ -162,6 +167,11 @@ func _build_recipes() -> void:
 		craft_button.pressed.connect(func(): craft_requested.emit(item_id))
 		content.add_child(craft_button)
 		_recipe_buttons[item_id] = craft_button
+
+
+func set_wreck_hint(wreck: Vector2) -> void:
+	var bearing := posmod(roundi(rad_to_deg(Vector2.UP.angle_to(wreck))), 360)
+	_distiller_slot.tooltip_text += "\nDo ponto de partida, siga na direção do barril. O casco está a cerca de %d m, rumo %03d°." % [roundi(wreck.length()), bearing]
 
 
 func _new_slot(container: Container, dimensions: Vector2) -> ItemSlot:

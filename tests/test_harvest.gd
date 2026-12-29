@@ -102,7 +102,10 @@ func _harvest() -> void:
 	var old_rock: Vector3 = rock.global_position
 	for hit in range(rock.remaining):
 		rock.take_tool_hit("pickaxe", player, old_rock)
+	rock.take_tool_hit("pickaxe", player, old_rock)
+	_check(player.inventory.clay == (2 if rock.total_hits >= 10 else 1), "a picareta extrai argila uma só vez")
 	props.get_node("LooseStone_3").interact(player)
+	_check(player.inventory.clay == (2 if rock.total_hits >= 10 else 1), "pedra solta não rende argila")
 	props.get_node("FiberPlant_1").interact(player)
 	await _frames(45)
 	_check(pop._pending.size() == 4, "quatro recursos em espera")

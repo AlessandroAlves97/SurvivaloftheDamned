@@ -17,6 +17,12 @@ func _check(ok: bool, message: String) -> void:
 		printerr("FALHA — ", message)
 
 
+func _wait_for_wrist() -> void:
+	# Wrist movement is time-based. Resume before the next input update.
+	await create_timer(0.36).timeout
+	await process_frame
+
+
 func _run() -> void:
 	if change_scene_to_file("res://scenes/world/main_world.tscn") != OK:
 		quit(1)
@@ -34,16 +40,14 @@ func _run() -> void:
 	_check(InputMap.has_action("check_watch"), "ação para consultar o relógio")
 	current_scene.day_night.time_of_day = 23.5
 	Input.action_press("check_watch")
-	for i in range(26):
-		await process_frame
+	await _wait_for_wrist()
 	_check(player.left_arm.position.y > -0.11, "ergue o pulso")
 	_check(instruments._display.text == "23:30", "hora do mundo em formato de 24 horas")
 	_check(is_equal_approx(cos(instruments._minute.rotation.z), -1.0), "ponteiro de minutos")
 	_check(is_equal_approx(cos(instruments._hour.rotation.z), cos(PI / 12.0)), "ponteiro de horas")
 	Input.action_release("check_watch")
 	current_scene.day_night.time_of_day = 0.0
-	for i in range(21):
-		await process_frame
+	await _wait_for_wrist()
 	_check(player.left_arm.position.y < -0.23 and instruments._display.text == "00:00", "recolhe o pulso e vira o dia")
 
 	player.receive_resources({"paddle": 1}, "")
@@ -51,8 +55,7 @@ func _run() -> void:
 	await process_frame
 	_check(player.paddle_holder.visible, "segura o remo")
 	Input.action_press("check_watch")
-	for frame in range(22):
-		await process_frame
+	await _wait_for_wrist()
 	_check(not player.paddle_holder.visible and player.left_arm.position.y > -0.11, "libera o pulso ao consultar o relógio")
 	Input.action_release("check_watch")
 	await process_frame
@@ -68,10 +71,11 @@ func _run() -> void:
 	_check(sites.size() == 5, "cinco baús em ilhas")
 	for site in sites:
 		_check(site.global_position.y > 0.4 and not site.is_starter, "baú em terra firme")
-		_check(site.item_count("compass") <= 1 and site.item_count("water_bottle") == 1, "conteúdo inicial")
+		_check(site.item_count("compass") <= 1 and site.item_count("canteen") == 0 and site.item_count("stone") == 1, "conteúdo inicial")
 	_check(terrain.get_child_count() == 25, "os acampamentos ficam fora dos blocos de terreno")
 	var chest = current_scene.sea_floor.get_node("CastawayCamps/CastawayCamp1/IslandChest")
-	_check(chest.item_count("compass") == 1, "primeiro acampamento garante a bússola")
+	_check(chest.item_count("compass") == 0, "a bússola garantida foi para a jangada")
+	chest.store("compass", player.raft.get_node("StarterChest").withdraw("compass", 1))
 	player.global_position = chest.global_position + Vector3.BACK * 1.30
 	player.rotation.y = 0.0
 	player.head.rotation.x = -0.78
@@ -122,9 +126,12 @@ func _run() -> void:
 	_check(fish._lure_light.is_visible_in_tree() and fish._lure_light.omni_range < 1.0, "luz local na isca")
 	var original := Models.parts(Models.Species.LANTERN)
 	var imported: Mesh = fish.body_mesh.mesh
-	_check(imported != original[0] and fish.body_mesh.material_override is ShaderMaterial, "modelo do Blender por padrão")
+	var lantern := preload("res://assets/models/sculta/fish/angler.glb").instantiate()
+	_check(imported == lantern.get_node("Body").mesh and fish.body_mesh.material_override is ShaderMaterial, "peixe-lanterna do Sculta por padrão")
+	_check(fish.lure.mesh == lantern.get_node("Lure").mesh, "isca do Sculta")
 	_check(fish.left_fin.position.x < 0.0 and fish.right_fin.position.x > 0.0 and is_equal_approx(fish.tail_pivot.position.z, 0.26), "encaixes das nadadeiras e da cauda")
-	_check(fish._lure_light.position.is_equal_approx(Vector3(0, 0.081, -0.282)), "luz no bulbo do modelo")
+	_check((fish.lure.position + fish._lure_light.position).is_equal_approx(lantern.get_node("Glow").position), "luz no bulbo do modelo")
+	lantern.free()
 	var before: Vector3 = fish._lure_light.global_position
 	fish.animate_swim(0.2)
 	_check(fish.lure.rotation.length() > 0 and not before.is_equal_approx(fish._lure_light.global_position), "balanço da isca com a luz")
@@ -138,10 +145,18 @@ func _run() -> void:
 	fish.setup_fish(Vector3.DOWN * 8, Vector3.DOWN * 8, Models.Species.REEF)
 	_check(not fish._lure_light.is_visible_in_tree(), "peixe de recife sem luz")
 	_check(fish.lure.mesh == null and fish.body_mesh.lod_bias == 1.0, "recife sem a haste do abismo")
+	var shallow := [
+		preload("res://assets/models/creatures/reef_fish.glb"),
+		preload("res://assets/models/creatures/fan_fish.glb"),
+		preload("res://assets/models/creatures/silver_fish.glb"),
+	]
 	for species in range(Models.Species.LANTERN):
 		var depth: Vector3 = Vector3.DOWN * [9.0, 15.0, 35.0][species]
 		fish.setup_fish(depth, depth, species)
 		var skin: Mesh = fish.body_mesh.mesh
+		var reference: Node = shallow[species].instantiate()
+		_check(skin == reference.get_node("Body").mesh, "mantém o peixe do Blender %d" % species)
+		reference.free()
 		_check(skin != Models.parts(species)[0] and skin.get_aabb().size.z > 0.4, "nova malha na escala original %d" % species)
 		_check(fish.left_fin.mesh != fish.right_fin.mesh and fish.left_fin.position.x < 0 and fish.right_fin.position.x > 0, "nadadeiras independentes %d" % species)
 		_check(not fish.lure.visible and fish.tail_pivot.position.z > 0.19, "cauda sem luz %d" % species)

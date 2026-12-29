@@ -171,7 +171,8 @@ func _overlay() -> void:
 			if not _models[i].visible:
 				continue
 			var x := width * ((0.25 + i * 0.5) if _view == View.BOTH else 0.20)
-			var nameplate := "Godot original" if i == 0 else "Blender 2.79"
+			var source := "Sculta" if _species == Fish.Species.LANTERN else "Blender 2.79"
+			var nameplate := "Godot original" if i == 0 else source
 			var text := str(_counts[i])
 			if text.length() > 3:
 				text = text.insert(text.length() - 3, ".")

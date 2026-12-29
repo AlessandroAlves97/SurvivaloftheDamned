@@ -1,7 +1,10 @@
 extends RefCounted
 
+const Waters := preload("res://scripts/world/apex_waters.gd")
+
 const Chest := preload("res://scripts/structures/storage_chest.gd")
 const Fire := preload("res://scripts/structures/raft_campfire.gd")
+const Steak := preload("res://scripts/items/shark_meat.gd")
 const Spear := preload("res://scripts/items/thrown_spear.gd")
 const Catalog := preload("res://scripts/items/item_catalog.gd")
 
@@ -22,14 +25,18 @@ static func capture(world) -> Dictionary:
 	for mark: Vector2 in player.sea_chart.marks:
 		chart.marks.append([mark.x, mark.y])
 	var data := {
+		"world_seed": world.sea_floor.world_seed,
+		"generation": world.sea_floor.layout.generation,
 		"player": {
 			"pos": _xyz(player.global_position), "yaw": player.rotation.y, "pitch": player.head.rotation.x,
 			"velocity": _xyz(player.velocity), "hp": player.health, "oxygen": player.oxygen,
 			"hunger": player.hunger, "thirst": player.thirst, "rain": player._rain_timer, "poison": player._poison_timer,
+			"shower": player.rain_left, "distiller": player.knows_distiller,
 			"inventory": player.inventory.duplicate(), "hotbar": player.hotbar.duplicate(), "slot": player.selected_hotbar_slot,
 			"crouch": player.stance.amount, "helm": player._at_helm, "sens": player.mouse_sensitivity, "fov": player.camera.fov,
 			"preset": player.pause_options_box.get_node("Graphics").selected
 		},
+		"deposits": world.sea_floor._terrain.caverns.changes.duplicate(true),
 		"chart": chart, "islands": world.sea_floor._terrain._island_population.snapshot(),
 		"hour": world.day_night.time_of_day, "hunt": world.shark_hunt_timer.time_left,
 		"spawn": world._spawn_timer, "barrel": false, "planks": [], "sharks": [], "spears": [],
@@ -47,15 +54,27 @@ static func capture(world) -> Dictionary:
 			data.barrel = true
 		elif item.is_in_group("floating_wood"):
 			data.planks.append({"pos": _xyz(item.position), "yaw": item.rotation.y, "drift": _xyz(item.drift_velocity)})
+	data.wounds = world._fish_container.wounds.duplicate()
+	data.respawns = world._fish_container.respawns.duplicate()
+	data.meat = []
+	for drop: Steak in tree.get_nodes_in_group("shark_meat"):
+		if not drop.is_queued_for_deletion():
+			data.meat.append({"pos": _xyz(drop.global_position), "count": drop.portions})
 	for shark in tree.get_nodes_in_group("shark"):
 		if not shark.is_queued_for_deletion():
 			data.sharks.append({"pos": _xyz(shark.global_position), "rot": _xyz(shark.rotation),
+				"id": shark.territory, "species": shark.species, "apex": shark.apex,
+				"center": _xyz(shark.patrol_center), "cooldown": shark._bite_cooldown, "pass_left": shark._pass_left,
+				"last_seen": _xyz(shark._last_seen), "lost_time": shark._lost_time, "windup": shark._windup,
 				"hp": shark.health, "state": shark.state, "timer": shark._state_timer, "depth": shark.patrol_depth,
 				"radius": shark.patrol_radius, "angle": shark._orbit_angle, "direction": shark._orbit_dir})
-	for item: Spear in tree.get_nodes_in_group("recoverable"):
+	for item: Spear in tree.get_nodes_in_group("thrown_spear"):
 		if not item.is_queued_for_deletion():
-			data.spears.append({"pos": _xyz(item.global_position), "rot": _xyz(item.global_rotation),
-				"raft": item.get_parent() == raft, "slot": item._original_slot})
+			var record := {"pos": _xyz(item.global_position), "rot": _xyz(item.global_rotation),
+				"raft": item.get_parent() == raft, "slot": item._original_slot}
+			if not item._settled:
+				record.flight = {"tip": _xyz(item._tip), "velocity": _xyz(item._velocity), "elapsed": item._elapsed}
+			data.spears.append(record)
 	return data
 
 
@@ -115,6 +134,17 @@ static func restore(world, data: Dictionary) -> void:
 	world._spawn_timer = data.spawn
 	_restore_sea(world, data)
 	_restore_player(player, data.player)
+	# Map 2 placed arches on flat shelves. A diver saved below the new
+	# terrain near a gallery must not resume inside its solid roof.
+	if data.get("generation") == 2:
+		var at: Vector3 = player.global_position
+		var point := Vector2(at.x, at.z)
+		for cave: Dictionary in world.sea_floor.layout.caves:
+			if point.distance_to(cave.pos) < cave.reach + 9.0:
+				var lip: float = world.sea_floor.get_seafloor_height(at.x, at.z)
+				if at.y < lip + 0.25:
+					player.global_position.y = lip + 0.75
+				break
 	player.sea_chart.logbook.restore(data.chart)
 	for mark: Array in data.chart.marks:
 		player.sea_chart.marks.append(Vector2(mark[0], mark[1]))
@@ -132,6 +162,8 @@ static func _restore_player(player, data: Dictionary) -> void:
 	player.hunger = clampf(data.hunger, 0.0, player.max_hunger)
 	player.thirst = clampf(data.thirst, 0.0, player.max_thirst)
 	player._rain_timer = data.rain
+	player.rain_left = data.get("shower", 0.0)
+	player.knows_distiller = data.get("distiller", false)
 	player._poison_timer = data.poison
 	for id: String in Catalog.ITEMS:
 		player.inventory[id] = maxi(0, int(data.inventory.get(id, 0)))
@@ -158,12 +190,32 @@ static func _restore_sea(world, data: Dictionary) -> void:
 		item.rotation.y = plank.yaw
 		item.drift_velocity = _vector(plank.drift)
 		debris.add_child(item)
+	for record: Dictionary in data.get("meat", []):
+		var drop := Steak.new()
+		drop.portions = record.count
+		world._fish_container.add_child(drop)
+		drop.global_position = _vector(record.pos)
+	var sea = world._fish_container
+	sea.wounds = data.get("wounds", {}).duplicate()
+	sea.respawns = data.get("respawns", {}).duplicate()
 	for record: Dictionary in data.sharks:
-		var shark = world.SHARK_SCENE.instantiate()
-		world._fish_container.add_child(shark)
-		shark.setup_shark(_vector(record.pos), record.radius, record.depth)
+		# Pre-territory saves contain three whites orbiting the raft.
+		var id: String = record.get("id", "legacy-%d" % sea.active.size())
+		# Older random Apex patrols must not grow into bosses among the islands.
+		if record.get("apex", false) and not Waters.CENTERS.has(id):
+			var site := Waters.HAMMER if int(record.get("species", 0)) == 1 else Waters.WHITE
+			sea.wounds[site] = minf(sea.wounds.get(site, INF), record.hp)
+			continue
+		var shark = sea.create(id, int(record.get("species", 0)), record.get("apex", false))
+		var center: Vector3 = _vector(record.center) if record.has("center") else world.player.raft.global_position
+		shark.setup_shark(_vector(record.pos), record.radius, record.depth, center)
 		shark.rotation = _vector(record.rot)
-		shark.health = record.hp
+		shark.vitals.restore(record.hp)
+		shark._bite_cooldown = record.get("cooldown", 0.0)
+		shark._pass_left = record.get("pass_left", 0.0)
+		shark._last_seen = _vector(record.get("last_seen", data.player.pos))
+		shark._lost_time = record.get("lost_time", 0.0)
+		shark._windup = record.get("windup", 0.0)
 		shark.state = int(record.state)
 		shark._state_timer = record.timer
 		shark._orbit_angle = record.angle
@@ -172,6 +224,11 @@ static func _restore_sea(world, data: Dictionary) -> void:
 		var item := Spear.new()
 		var parent: Node = world.player.raft if record.raft else world
 		parent.add_child(item)
+		if record.has("flight"):
+			var flight: Dictionary = record.flight
+			item.resume_flight(world.player, _vector(flight.tip), _vector(flight.velocity),
+				flight.elapsed, int(record.slot), world.player.water_level)
+			continue
 		item.global_position = _vector(record.pos)
 		item.global_rotation = _vector(record.rot)
 		item._original_slot = int(record.slot)

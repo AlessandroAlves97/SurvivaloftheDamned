@@ -16,7 +16,10 @@ static func embark(tree: SceneTree, scene: PackedScene, directory: String, slot 
 	var next := scene.instantiate()
 	next.voyages = voyages
 	next._resume_data = data
-	next.get_node("SeaFloor").voyage = data
+	var floor_node = next.get_node("SeaFloor")
+	floor_node.voyage = data
+	# A direct scene preview in the editor uses the classic diagnostic map.
+	floor_node.world_seed = randi_range(1, 0x7ffffffe) if slot == 0 else int(data.get("world_seed", 0))
 	return _change(tree, next)
 
 

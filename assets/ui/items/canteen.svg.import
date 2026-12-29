@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bo4ll6t40s3ls"
-path="res://.godot/imported/water_bottle.png-96a9e554b58c0504edf5e0d5afb95807.ctex"
+uid="uid://2i0xnr5ppklb"
+path="res://.godot/imported/canteen.svg-67f605cdf25bb228f3af8d2353f80fd9.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/items/water_bottle.png"
-dest_files=["res://.godot/imported/water_bottle.png-96a9e554b58c0504edf5e0d5afb95807.ctex"]
+source_file="res://assets/ui/items/canteen.svg"
+dest_files=["res://.godot/imported/canteen.svg-67f605cdf25bb228f3af8d2353f80fd9.ctex"]
 
 [params]
 
@@ -38,3 +38,6 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
+svg/scale=1.0
+editor/scale_with_editor_scale=false
+editor/convert_colors_with_editor_theme=false

@@ -54,9 +54,28 @@ func set_item(id: String, count_text: String = "", key_hint: String = "", enough
 	_count.text = count_text
 	_count.modulate = Color.WHITE if enough else Color(1.0, 0.51, 0.46)
 	_icon.modulate = Color.WHITE if enough else Color(0.74, 0.76, 0.78)
+	match item_id:
+		"clay": _icon.modulate *= Color(1.65, 0.92, 0.56)
+		"empty_canteen": _icon.modulate = Color(0.78, 0.76, 0.73, 0.58)
+		"salt_canteen": _icon.modulate = Color(0.64, 1.0, 0.78)
+		"canteen": _icon.modulate = Color(0.68, 0.90, 1.0)
+	queue_redraw()
 	var title: String = details.get("name", "")
 	accessibility_name = title if not title.is_empty() else "Slot vazio"
 	tooltip_text = "%s\n%s" % [title, details["description"]] if not title.is_empty() else ""
+
+
+func _draw() -> void:
+	# A different silhouette for each state, even without colour.
+	var center := Vector2(10, size.y - 11)
+	match item_id:
+		"empty_canteen":
+			draw_arc(center, 4, 0, TAU, 14, Color.ANTIQUE_WHITE, 1.5, true)
+		"salt_canteen":
+			for y in [-2, 2]:
+				draw_polyline(PackedVector2Array([center + Vector2(-5,y), center + Vector2(-2,y-1), center + Vector2(2,y+1), center + Vector2(5,y)]), Color.AQUAMARINE, 1.5, true)
+		"canteen":
+			draw_texture_rect(preload("res://assets/ui/status/droplet.png"), Rect2(center - Vector2(6, 7), Vector2(12, 14)), false, Color.SKY_BLUE)
 
 
 func set_highlighted(selected: bool) -> void:

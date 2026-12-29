@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Waters := preload("res://scripts/world/apex_waters.gd")
+
 ## One survey sample per terrain vertex. Unvisited water and land have the
 ## same empty pixel. Only the pages reached during this voyage are allocated.
 const STEP := 2.0
@@ -7,10 +9,34 @@ const RADIUS := 13
 const PAGE := 64
 const ATLAS := 512
 
+class BossSite:
+	var center: Vector2
+	var radius: float
+	var title: String
+	var apex: bool
+
+
+var bosses: Dictionary[String, BossSite] = {}
 var _pages: Dictionary[Vector2i, Image] = {}
 var _last := Vector2i.MAX
+var discovered: Array[String] = []
 var bounds := Rect2()
 var revision := 0
+
+
+func _init() -> void:
+	for id: String in Waters.CENTERS:
+		register_boss(id, Waters.NAMES[id], Waters.CENTERS[id], Waters.TERRITORY, true)
+
+
+## Register before restoring a voyage, independently of the creature's spawn.
+func register_boss(id: String, title: String, center: Vector2, radius: float, apex := false) -> void:
+	var site := BossSite.new()
+	site.center = center
+	site.radius = radius
+	site.title = title
+	site.apex = apex
+	bosses[id] = site
 
 
 func survey(position: Vector2, sample_height: Callable, sea_level: float) -> void:
@@ -35,6 +61,13 @@ func survey(position: Vector2, sample_height: Callable, sea_level: float) -> voi
 			var tone := 0.5 + (height + 6.0) / (288.0 if height < -6.0 else 32.0)
 			page.set_pixelv(pixel, Color(clampf(tone, 0.0, 1.0), 1.0, 0.0))
 			bounds = Rect2(world, Vector2.ZERO) if revision == 0 else bounds.expand(world)
+			revision += 1
+
+	for id: String in bosses:
+		var site := bosses[id]
+		if not discovered.has(id) and position.distance_to(site.center) <= site.radius:
+			discovered.append(id)
+			bounds = bounds.expand(site.center)
 			revision += 1
 
 
@@ -68,7 +101,7 @@ func snapshot() -> Dictionary:
 	for key: Vector2i in _pages:
 		var cells := _pages[key].get_data().compress(FileAccess.COMPRESSION_DEFLATE)
 		pages.append([key.x, key.y, Marshalls.raw_to_base64(cells)])
-	return {"pages": pages, "bounds": [bounds.position.x, bounds.position.y, bounds.size.x, bounds.size.y]}
+	return {"apex": discovered.duplicate(), "pages": pages, "bounds": [bounds.position.x, bounds.position.y, bounds.size.x, bounds.size.y]}
 
 
 func restore(data: Dictionary) -> void:
@@ -80,4 +113,13 @@ func restore(data: Dictionary) -> void:
 		var bytes := Marshalls.base64_to_raw(page[2]).decompress(PAGE * PAGE * 2, FileAccess.COMPRESSION_DEFLATE)
 		if bytes.size() == PAGE * PAGE * 2:
 			_pages[Vector2i(page[0], page[1])] = Image.create_from_data(PAGE, PAGE, false, Image.FORMAT_RG8, bytes)
+	discovered.clear()
+	# The original voyage format stores discovered IDs under "apex".
+	# Only older charts without that list infer an Apex from surveyed terrain.
+	var saved: Array = data.get("apex", [])
+	for id: String in bosses:
+		var center := bosses[id].center
+		if id in saved or (not data.has("apex") and bosses[id].apex and known(center)):
+			discovered.append(id)
+			bounds = bounds.expand(center)
 	revision += 1

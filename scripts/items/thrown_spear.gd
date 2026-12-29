@@ -15,6 +15,7 @@ var _settled: bool
 
 
 func _ready() -> void:
+	add_to_group("thrown_spear")
 	collision_layer = 0
 	collision_mask = 0
 	add_child(Meshes.weapon("spear"))
@@ -27,13 +28,19 @@ func _ready() -> void:
 
 
 func launch(player: CharacterBody3D, origin: Vector3, direction: Vector3, slot: int, surface: float) -> void:
+	var speed := 13.0 if origin.y < surface else 18.0
+	resume_flight(player, origin, direction * speed + player.velocity * 0.45, 0.0, slot, surface)
+
+
+func resume_flight(player: CharacterBody3D, tip: Vector3, speed: Vector3, elapsed: float, slot: int, surface: float) -> void:
 	_owner_player = weakref(player)
 	_excluded_body = player.get_rid()
 	_original_slot = slot
 	_water_level = surface
-	_velocity = direction * (13.0 if origin.y < surface else 18.0) + player.velocity * 0.45
-	_tip = origin
-	_pose(origin, direction)
+	_velocity = speed
+	_elapsed = elapsed
+	_tip = tip
+	_pose(tip, speed.normalized())
 
 
 func _physics_process(delta: float) -> void:

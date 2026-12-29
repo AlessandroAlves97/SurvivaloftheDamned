@@ -30,9 +30,9 @@ func _ready() -> void:
 		_arm_sections.append(sections)
 
 
-func flex_digits(handle: Node3D = null, cupped := false) -> void:
+func flex_digits(handle: Node3D = null, cupped := false, grip_angle := 0.0) -> void:
 	_anatomy[0].flex(_fingers[0].rotation_degrees.x)
-	_anatomy[1].flex(_fingers[1].rotation_degrees.x, 1.0, handle, cupped)
+	_anatomy[1].flex(_fingers[1].rotation_degrees.x, 1.0, handle, cupped, grip_angle)
 
 
 func grip_paddle(index: int, grip: Vector3, shaft_axis: Vector3, eye: Vector3, frame: Basis) -> void:

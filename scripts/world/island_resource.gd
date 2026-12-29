@@ -155,7 +155,8 @@ func take_tool_hit(tool: String, player: Node3D, impact_point: Vector3) -> void:
 	if kind == Kind.TREE:
 		_fell_tree(player)
 	else:
-		player.receive_resources({"stone": amount}, "Rocha quebrada. +%d pedras" % amount)
+		var clay := 2 if total_hits >= 10 else 1
+		player.receive_resources({"stone": amount, "clay": clay}, "+%d pedras e +%d de argila" % [amount, clay])
 		standing.hide()
 		create_tween().tween_callback(queue_free).set_delay(0.47)
 

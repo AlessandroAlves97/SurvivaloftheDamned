@@ -1,0 +1,20 @@
+[gd_resource type="AudioBusLayout" format=3 uid="uid://b1n4mx0iqqk"]
+
+[sub_resource type="AudioEffectLowPassFilter" id="Underwater"]
+cutoff_hz = 19000.0
+
+[resource]
+bus/1/name = &"Partida"
+bus/1/solo = false
+bus/1/mute = false
+bus/1/bypass_fx = false
+bus/1/volume_db = 0.0
+bus/1/send = &"Master"
+bus/2/name = &"Ambiente"
+bus/2/solo = false
+bus/2/mute = false
+bus/2/bypass_fx = false
+bus/2/volume_db = 0.0
+bus/2/send = &"Partida"
+bus/2/effect/0/effect = SubResource("Underwater")
+bus/2/effect/0/enabled = true

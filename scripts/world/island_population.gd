@@ -16,6 +16,7 @@ const RENEW_SECONDS := {
 	Prop.BOULDER: 600.0, Prop.MINEABLE_ROCK: 600.0,
 }
 
+var _islands: Array[Vector4]
 var _island := 0
 var _tree_number := 0
 var _drops: Node3D
@@ -31,7 +32,9 @@ var _extent: float
 var _next_id: int = 0
 
 
-func initialize(extent: float, height_at: Callable, camps: Node3D) -> void:
+func initialize(extent: float, height_at: Callable, camps: Node3D, geography: RefCounted) -> void:
+	_islands = geography.islands
+	var world_seed: int = geography.world_seed
 	_drops = Node3D.new()
 	_drops.name = "FallenFruit"
 	camps.get_parent().add_child(_drops)
@@ -39,30 +42,31 @@ func initialize(extent: float, height_at: Callable, camps: Node3D) -> void:
 	_height_at = height_at
 	_rock_shape = _meshes.boulder.create_convex_shape()
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 594042
+	rng.seed = 594042 ^ world_seed
 	var rock_rng := RandomNumberGenerator.new()
-	rock_rng.seed = 763421
+	rock_rng.seed = 763421 ^ world_seed
 	var forest_rng := RandomNumberGenerator.new()
-	forest_rng.seed = 437229
+	forest_rng.seed = 437229 ^ world_seed
 	var canopy := FastNoiseLite.new()
-	canopy.seed = 458311
+	canopy.seed = 458311 ^ world_seed
 	canopy.frequency = 0.091
-	var first: Vector4 = IslandRelief.ISLANDS[0]
-	var islet := Vector2(first.x, first.y)
-	# The first shore teaches gathering without covering its landing area.
-	_add_prop(Prop.TREE, islet + Vector2(0.64, -0.70), 0.79, 0.23, true)
-	_add_prop(Prop.FIBER, islet + Vector2(-0.65, 0.30), 0.85, 1.50)
-	_add_prop(Prop.FIBER, islet + Vector2(0.61, 1.08), 0.90, 0.80)
-	_add_prop(Prop.STONE, islet + Vector2(-1.26, -0.20), 0.83, 0.18)
-	_add_prop(Prop.STONE, islet + Vector2(-0.89, -1.03), 0.92, -0.46, false, 2)
-	_add_prop(Prop.BOULDER, islet + Vector2(1.35, -0.54), 0.42, 0.26)
-	for i in range(9):
-		_add_prop(Prop.GRASS, islet + Vector2.from_angle(i * 2.4) * (0.70 + i * 0.11), 0.68, i * 0.35)
+	if geography.generation == 1:
+		var first: Vector4 = _islands[0]
+		var islet := Vector2(first.x, first.y)
+		# The first shore teaches gathering without covering its landing area.
+		_add_prop(Prop.TREE, islet + Vector2(0.64, -0.70), 0.79, 0.23, true)
+		_add_prop(Prop.FIBER, islet + Vector2(-0.65, 0.30), 0.85, 1.50)
+		_add_prop(Prop.FIBER, islet + Vector2(0.61, 1.08), 0.90, 0.80)
+		_add_prop(Prop.STONE, islet + Vector2(-1.26, -0.20), 0.83, 0.18)
+		_add_prop(Prop.STONE, islet + Vector2(-0.89, -1.03), 0.92, -0.46, false, 2)
+		_add_prop(Prop.BOULDER, islet + Vector2(1.35, -0.54), 0.42, 0.26)
+		for i in range(9):
+			_add_prop(Prop.GRASS, islet + Vector2.from_angle(i * 2.4) * (0.70 + i * 0.11), 0.68, i * 0.35)
 
-	for index in range(1, IslandRelief.ISLANDS.size()):
+	for index in range(1 if geography.generation == 1 else 0, _islands.size()):
 		_island = index
 		_tree_number = 0
-		var island: Vector4 = IslandRelief.ISLANDS[index]
+		var island: Vector4 = _islands[index]
 		var area: float = PI * island.z * island.w
 		var occupied := PackedVector2Array()
 		_scatter(island, Prop.TREE, clampi(roundi(area / 142.0), 2, 48), 3.6, occupied, rng)
@@ -74,7 +78,8 @@ func initialize(extent: float, height_at: Callable, camps: Node3D) -> void:
 			_scatter(island, Prop.MINEABLE_ROCK, clampi(roundi(area / 650.0), 1, 14), 3.3, occupied, rock_rng)
 		if island.z >= 26.0:
 			_grow_forest(island, mini(roundi(area / 56.0), 156), occupied, forest_rng, canopy)
-		IslandCache.place(camps, index, island, occupied, height_at)
+		if index != 0:
+			IslandCache.place(camps, index, island, occupied, height_at, world_seed)
 
 
 func _grow_forest(island: Vector4, quota: int, occupied: PackedVector2Array, rng: RandomNumberGenerator, canopy: FastNoiseLite) -> void:
@@ -86,7 +91,7 @@ func _grow_forest(island: Vector4, quota: int, occupied: PackedVector2Array, rng
 		if unit.x > 0.63 and absf(unit.y) < 0.14:
 			continue
 		var point: Vector2 = center + unit * radii
-		var cover: float = IslandRelief.grass_coverage(point, 0.0)
+		var cover: float = IslandRelief.grass_coverage(point, 0.0, _islands)
 		var density: float = smoothstep(-0.48, 0.35, canopy.get_noise_2dv(point))
 		if cover < 0.50 or rng.randf() > lerpf(0.18, 1.0, density):
 			continue
@@ -189,21 +194,33 @@ func _add_prop(kind: Prop, point: Vector2, size: float, yaw: float, palm: bool =
 
 
 func populate(chunk: Node3D, key: Vector2i) -> void:
+	populate_batch(chunk, key, 0, 0x7fffffff)
+
+
+func populate_batch(chunk: Node3D, key: Vector2i, start: int, budget: int) -> int:
 	if not _layout.has(key):
-		return
+		return -1
 	var props := _get_props(key, chunk)
+	var layout: Array = _layout[key]
+	for index in range(start, layout.size()):
+		var entry: Dictionary = layout[index]
+		if entry.kind != Prop.GRASS:
+			if budget == 0:
+				return index
+			_add_resource(props, entry)
+			budget -= 1
+	# Keep a single MultiMesh for all the grass, even on tiles built in batches.
 	var grass: Array[Transform3D] = []
-	for entry: Dictionary in _layout[key]:
-		var kind: Prop = entry["kind"]
+	for entry: Dictionary in layout:
+		if entry.kind != Prop.GRASS:
+			continue
 		var position: Vector3 = entry["position"]
 		var size: float = entry["size"]
 		var yaw: float = entry["yaw"]
-		if kind == Prop.GRASS:
-			grass.append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * size), position - Vector3.UP * 0.055))
-		else:
-			_add_resource(props, entry)
+		grass.append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * size), position - Vector3.UP * 0.055))
 	if not grass.is_empty():
 		_add_grass(props, grass)
+	return -1
 
 
 func _add_resource(parent: Node3D, entry: Dictionary) -> void:
@@ -331,15 +348,20 @@ func _remember(remaining: int, entry: Dictionary) -> void:
 		_pending[entry.id] = entry
 
 
+func elapsed() -> float:
+	return _clock
+
+
 # Only depleted resources and saplings have deadlines. The layout survives streaming.
-func advance(delta: float, chunks: Dictionary) -> void:
+func advance(delta: float, chunks: Dictionary, building_key: Variant = null) -> void:
 	var prior := floori(_clock)
 	_clock += delta
 	if prior == floori(_clock):
 		return
 	for id: int in _ripening.keys():
 		var entry := _ripening[id]
-		if _clock >= entry.ripens_at:
+		# Wait for partially populated tiles before refreshing their fruit meshes.
+		if entry.key != building_key and _clock >= entry.ripens_at:
 			_clear_crop(entry)
 			if chunks.has(entry.key):
 				var tree := chunks[entry.key].get_node_or_null("IslandPopulation/Tree_%d" % id) as IslandResource
@@ -397,7 +419,7 @@ func _relocate(entry: Dictionary, chunks: Dictionary) -> bool:
 	rng.seed = hash([entry.id, floori(entry.due)])
 	var chunk: Node3D = chunks[entry.key]
 	var old := chunk.to_global(entry.position)
-	var island: Vector4 = IslandRelief.ISLANDS[entry.island]
+	var island: Vector4 = _islands[entry.island]
 	var radius := 0.42
 	if entry.kind == Prop.TREE:
 		radius = 1.3 if entry.island > 0 else 0.58

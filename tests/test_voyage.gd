@@ -126,6 +126,7 @@ func _check_access() -> void:
 		_aim(wreck.global_position + Vector3.UP * 0.27)
 		_use()
 		_check(player.chest_menu.visible and player._active_chest == wreck, "baú submerso visível continua acessível")
+		_check(player.knows_distiller, "descobre o projeto ao abrir o baú")
 		player._close_all_submenus()
 	player.global_transform = start
 	player.head.rotation.x = 0.0
@@ -147,7 +148,7 @@ func _play() -> void:
 	await _ticks(2)
 	_aim(fish.global_position)
 	_punch()
-	_check(fish._health == 16 and player.health == 100.0, "atingir um animal não machuca a mão")
+	_check(not fish.has_method("receive_weapon_hit") and player.health == 100.0, "peixes são coleta e não entram em combate")
 	fish.queue_free()
 	var raft = player.raft
 	player.global_position = Vector3(0, 0.2, 0.2)
@@ -233,7 +234,7 @@ func _play() -> void:
 	player.build_fixture("bed", Vector3(-1.35, .2, .74), 0.0)
 	var fire = player.build_fixture("campfire", Vector3(-.1, .2, .62), .0)
 	fire.ignite()
-	fire._has_fish = true
+	fire._food = "fish"
 	fire._cook_left = 3.6
 	player._assign_hotbar_item("banana", 4)
 	player.sea_chart.marks.append(Vector2(-44, -187))
@@ -270,6 +271,7 @@ func _play() -> void:
 	_check(not paused and player.global_position.distance_to(saved_pos) < 0.001, "restaura a posição da cópia de segurança")
 	_check(player.inventory.banana == 6 and player.hotbar[4] == "banana" and player.selected_hotbar_slot == 4, "mochila e atalhos")
 	_check(player.health == 90 and player.thirst == 63 and world.day_night.is_night, "atributos e ciclo")
+	_check(player.knows_distiller, "viagem preserva o projeto do naufrágio")
 	_check(player.sea_chart.logbook.known(Vector2.ZERO) and player.sea_chart.logbook.known(Vector2(-44,-187)) and player.sea_chart.marks.size() == 1, "carta e marcas")
 	raft = player.raft
 	_check(raft.position.distance_to(Vector3(9, 0, -14)) < .001 and raft.helm.installed and raft.mast.repaired and raft._deck_cells.size() == 5, "jangada")
@@ -304,6 +306,33 @@ func _play() -> void:
 	_check(world.load_voyage() == ERR_FILE_CORRUPT and current_scene == world, "erro mantém a cena atual")
 	DirAccess.remove_absolute(path)
 	await _resume_piloting()
+	await _spear_autosave()
+
+
+func _spear_autosave() -> void:
+	player._at_helm = false
+	player.inventory.spear = 1
+	player._assign_hotbar_item("spear", 2)
+	player.global_position = Vector3(0, -4, 0)
+	_aim(player.camera.global_position + Vector3.FORWARD)
+	player._throw_spear()
+	await _ticks(3)
+	world._tick_autosave(301.0)
+	var data: Dictionary = world.voyages.read(world.voyages.current)
+	_check(data.spears.size() == 1 and data.player.inventory.spear == 0, "automático preserva a lança em voo")
+	if data.spears.is_empty() or world.load_voyage() != OK:
+		DirAccess.remove_absolute(path)
+		return
+	await scene_changed
+	var spear = get_first_node_in_group("thrown_spear")
+	_check(spear != null and not spear._settled and spear._elapsed > 0, "lança retoma a trajetória")
+	await _ticks(225)
+	_check(get_nodes_in_group("recoverable").size() == 1, "uma lança ao final da trajetória")
+	if spear:
+		spear.interact(current_scene.player)
+		spear.interact(current_scene.player)
+		_check(current_scene.player.inventory.spear == 1, "uma única devolução ao inventário")
+	DirAccess.remove_absolute(path)
 
 
 func _resume_piloting() -> void:

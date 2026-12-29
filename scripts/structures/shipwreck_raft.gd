@@ -22,6 +22,8 @@ const ROWING_EDGE_WIDTH: float = 0.65
 const BOARDING_MAX_GAP: float = 0.60
 const SHORE_CLEARANCE: float = 0.30
 
+signal shore_impact(point: Vector3)
+
 var linear_velocity_xz: Vector3 = Vector3.ZERO
 var angular_velocity_y: float = 0.0
 var _rails: Dictionary[Vector2i, MeshInstance3D] = {}
@@ -58,7 +60,12 @@ func _physics_process(delta: float) -> void:
 			angular_velocity_y = 0.0
 		else:
 			next_position = global_position
-			linear_velocity_xz = Vector3.ZERO
+			# A hard grounding kicks the hull back once. Low-speed sail pressure simply stops.
+			if linear_velocity_xz.length_squared() > 4.0:
+				shore_impact.emit(global_position + linear_velocity_xz.normalized() * TILE_SIZE)
+				linear_velocity_xz *= -0.22
+			else:
+				linear_velocity_xz = Vector3.ZERO
 			if _hits_shore(next_position, rot_delta):
 				rot_delta = 0.0
 				angular_velocity_y = 0.0

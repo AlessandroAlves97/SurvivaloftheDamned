@@ -6,8 +6,8 @@ const Meshes := preload("res://scripts/items/survival_meshes.gd")
 const COMPASS_CHANCE := 0.60
 
 
-# Only five sites. Keep them outside the streamed chunks so unloading a chunk never resets loot or damage.
-static func place(camps: Node3D, index: int, island: Vector4, occupied: PackedVector2Array, height_at: Callable) -> void:
+# Keep them outside the streamed chunks so unloading a chunk never resets loot or damage.
+static func place(camps: Node3D, index: int, island: Vector4, occupied: PackedVector2Array, height_at: Callable, world_seed: int) -> void:
 	var center := Vector2(island.x, island.y)
 	var radii := Vector2(island.z, island.w)
 	var best := Vector3.ZERO
@@ -41,9 +41,14 @@ static func place(camps: Node3D, index: int, island: Vector4, occupied: PackedVe
 	chest.is_starter = false
 	chest.add_to_group("island_cache")
 	site.add_child(chest)
-	chest.store("fiber", 2)
-	chest.store("water_bottle", 1)
-	if index == 1 or randf() < COMPASS_CHANCE:
+	if index == 1:
+		chest.store("clay", 1)
+	else:
+		chest.store("fiber", 2)
+	chest.store("stone", 1)
+	var loot := RandomNumberGenerator.new()
+	loot.seed = world_seed ^ (3547 * index)
+	if index != 1 and loot.randf() < COMPASS_CHANCE:
 		chest.store("compass", 1)
 	_marker(site)
 	for visual: Node in site.find_children("*", "GeometryInstance3D", true, false):

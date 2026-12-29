@@ -113,7 +113,7 @@ func _food() -> void:
 	_check(player.inventory.banana == 2 and player.inventory.banana_seed == 1, "dois comandos durante a mesma mordida gastam uma banana")
 	_check(player._held_fruit.visible and player._get_equipped_item() == "banana", "segura a próxima banana")
 	var chest = player.raft.get_node("StarterChest")
-	chest.store("compass", 1)
+	_check(chest.item_count("compass") == 1, "uma única bússola no baú inicial")
 	player.global_position = chest.global_position + Vector3.BACK * 1.30
 	player.rotation.y = 0.0
 	player.head.rotation.x = -0.78

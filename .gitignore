@@ -1,6 +1,9 @@
 # Godot 4+ specific ignores
 .godot/
 
+# Local dependencies listed in skills-lock.json
+/.agents/skills/
+
 # Godot-specific ignores
 .import/
 export.cfg

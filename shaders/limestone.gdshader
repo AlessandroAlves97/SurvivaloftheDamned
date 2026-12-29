@@ -1,5 +1,6 @@
 shader_type spatial;
 
+uniform bool deep = false;
 uniform vec3 stone : source_color = vec3(0.34, 0.42, 0.43);
 varying vec3 point;
 varying float up;
@@ -18,5 +19,9 @@ void fragment() {
 	float b = cos(ledge * 2.2 - point.z * 1.8 + TIME * 0.42);
 	float glint = (1.0 - smoothstep(0.0, 0.33, abs(a + b))) * smoothstep(-0.6, 0.7, up);
 	ALBEDO = surface * (0.96 + layer * 0.14) + vec3(0.04, 0.13, 0.15) * glint;
+	if (deep) {
+		float grit = fract(sin(dot(floor(point * 57.0), vec3(21.33,44.56,82.14))) * 471.0);
+		ALBEDO = stone * (0.74 + layer * 0.09 + grit * 0.27) + vec3(0.015,0.026,0.022) * moss;
+	}
 	ROUGHNESS = 0.96;
 }
