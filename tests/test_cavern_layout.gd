@@ -12,11 +12,28 @@ func _initialize() -> void:
 	var height_at := func(_x: float, _z: float) -> float: return 0.0
 	var failed := 0
 	var total := 0
+	var dry := 0
 	var signatures := {}
 	var digest := 0
 	for value in range(1, 201):
 		var layout := Layout.new(value, [])
-		var fingerprint := hash(layout.caves)
+		var fingerprint := hash([layout.caves, layout.land_caves])
+		var previous := Layout.new(value, [], 3)
+		if not previous.land_caves.is_empty() or previous.caves != layout.caves or previous.islands != layout.islands:
+			failed += 1
+		if layout.land_caves.size() < 2:
+			failed += 1
+		for cave in layout.land_caves:
+			dry += 1
+			var ridge := func(_x: float, _z: float) -> float: return 8.0
+			var wall := cut.wall_loop(cave, STEP, ridge)
+			digest = hash([digest, wall])
+			if wall.size() < 3:
+				failed += 1
+			for side in [-1,1]:
+				var door: Vector2 = cave.pos + Vector2(0, side*(cave.length*0.5+2.8)).rotated(-cave.yaw)
+				if not layout.in_entrance(door) or cut.section(cave, door, STEP).mouth <= 0:
+					failed += 1
 		signatures[fingerprint] = true
 		digest = hash([digest, fingerprint])
 		for cave in layout.caves:
@@ -44,5 +61,5 @@ func _initialize() -> void:
 						printerr("Entrada estreita na semente %d, gruta %d" % [value, cave.id])
 						failed += 1
 						break
-	print("%d mapas únicos, %d grutas, %d falhas, assinatura %d" % [signatures.size(), total, failed, digest])
+	print("%d mapas únicos, %d grutas, %d túneis, %d falhas, assinatura %d" % [signatures.size(), total, dry, failed, digest])
 	quit(1 if failed or signatures.size() != 200 else 0)

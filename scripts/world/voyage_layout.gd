@@ -2,7 +2,7 @@ extends RefCounted
 
 ## Zero is the pre-seed map. Never change the random sequence for an existing
 ## generation without retaining its implementation for previously saved voyages.
-const GENERATION := 3
+const GENERATION := 4
 const CHUNK_SIZE := 64.0
 const CAVE_RANGES := [Vector2(24, 58), Vector2(74, 131), Vector2(143, 292)]
 const CAVE_DEPTHS := [Vector2(15.5, 22), Vector2(30, 46), Vector2(56, 78)]
@@ -18,13 +18,15 @@ var islands: Array[Vector4] = Relief.ISLANDS.duplicate()
 var sites := Waters.CENTERS.duplicate()
 var wreck := Vector2(-4, -51)
 var kelp_bank := Vector2(-49, -31)
+var land_caves: Array[Dictionary] = []
+var land_by_tile: Dictionary[Vector2i, Array] = {}
 var caves: Array[Dictionary] = []
 
 
 func _init(value: int, passages: Array[Dictionary], version := GENERATION) -> void:
 	world_seed = value
 	# Map 3 uses exactly the same positions and deposit IDs as map 2.
-	generation = GENERATION if version >= 2 and value != 0 else 1
+	generation = maxi(3, version) if version >= 2 and value != 0 else 1
 	if generation >= 2:
 		_generate()
 		return
@@ -119,17 +121,43 @@ func _generate() -> void:
 				"height": rng.randf_range(4.6, 6.3), "bend": rng.randf_range(-1.6, 1.6),
 				"seed": rng.randi(), "reach": reach}
 			caves.append(cave)
-			# Index the whole blending area, even across chunk seams.
-			var extent := Vector2.ONE * (reach + 10.0)
-			var first := Vector2i(((point - extent) / CHUNK_SIZE).floor())
-			var last := Vector2i(((point + extent) / CHUNK_SIZE).floor())
-			for y in range(first.y, last.y + 1):
-				for x in range(first.x, last.x + 1):
-					var key := Vector2i(x, y)
-					if not caves_by_tile.has(key):
-						caves_by_tile[key] = []
-					caves_by_tile[key].append(cave)
+			_index(cave, caves_by_tile, reach + 10.0)
 			break
+
+	if generation < 4:
+		return
+	rng.seed = world_seed ^ 492137
+	for i in islands.size():
+		var island := islands[i]
+		if island.z < 35.0:
+			continue
+		var center := Vector2(island.x, island.y) + Vector2.from_angle(rng.randf()*TAU)*1.8
+		var tunnel := {"dry": true, "id": 1000+i, "pos": center, "length": rng.randf_range(10, 13),
+			"floor_y": 2.65, "height": rng.randf_range(3.45, 3.95), "bend": rng.randf_range(-0.8,0.8),
+			"yaw": rng.randf_range(-PI, PI), "seed": rng.randi(), "reach": 21.0}
+		land_caves.append(tunnel)
+		_index(tunnel, land_by_tile, 23.0)
+
+
+static func _index(cave: Dictionary, tiles: Dictionary, radius: float) -> void:
+	var extent := Vector2.ONE * radius
+	var first := Vector2i(((cave.pos - extent) / CHUNK_SIZE).floor())
+	var last := Vector2i(((cave.pos + extent) / CHUNK_SIZE).floor())
+	for y in range(first.y, last.y + 1):
+		for x in range(first.x, last.x + 1):
+			var key := Vector2i(x, y)
+			if not tiles.has(key):
+				tiles[key] = []
+			tiles[key].append(cave)
+
+
+func in_entrance(point: Vector2) -> bool:
+	for cave in land_caves:
+		var p: Vector2 = (point - cave.pos).rotated(cave.yaw)
+		var distance: float = absf(p.y) - cave.length * 0.5
+		if absf(p.x) < 6.8 and distance > -3.2 and distance < 11.5:
+			return true
+	return false
 
 
 func in_passage(point: Vector2) -> bool:

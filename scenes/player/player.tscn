@@ -350,9 +350,9 @@ alignment = 1
 layout_mode = 2
 size_flags_horizontal = 4
 mouse_filter = 2
-theme_override_constants/h_separation = 9
-theme_override_constants/v_separation = 9
-columns = 8
+theme_override_constants/h_separation = 7
+theme_override_constants/v_separation = 7
+columns = 10
 
 [node name="Controls" type="Label" parent="HUD/InventoryMenu/Margin/VBox/Tabs/Bag"]
 layout_mode = 2
@@ -439,7 +439,13 @@ layout_mode = 2
 text = "Inventário"
 horizontal_alignment = 1
 
-[node name="Slots" type="GridContainer" parent="HUD/ChestMenu/Margin/VBox/Columns/Bag"]
+[node name="Scroll" type="ScrollContainer" parent="HUD/ChestMenu/Margin/VBox/Columns/Bag"]
+custom_minimum_size = Vector2(324, 303)
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="Slots" type="GridContainer" parent="HUD/ChestMenu/Margin/VBox/Columns/Bag/Scroll"]
 layout_mode = 2
 size_flags_horizontal = 4
 theme_override_constants/h_separation = 7
@@ -473,7 +479,13 @@ layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.85, 0.55, 1)
 horizontal_alignment = 1
 
-[node name="Slots" type="GridContainer" parent="HUD/ChestMenu/Margin/VBox/Columns/Storage"]
+[node name="Scroll" type="ScrollContainer" parent="HUD/ChestMenu/Margin/VBox/Columns/Storage"]
+custom_minimum_size = Vector2(324, 303)
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="Slots" type="GridContainer" parent="HUD/ChestMenu/Margin/VBox/Columns/Storage/Scroll"]
 layout_mode = 2
 size_flags_horizontal = 4
 theme_override_constants/h_separation = 7

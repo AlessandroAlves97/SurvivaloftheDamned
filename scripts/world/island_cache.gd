@@ -7,7 +7,7 @@ const COMPASS_CHANCE := 0.60
 
 
 # Keep them outside the streamed chunks so unloading a chunk never resets loot or damage.
-static func place(camps: Node3D, index: int, island: Vector4, occupied: PackedVector2Array, height_at: Callable, world_seed: int) -> void:
+static func place(camps: Node3D, index: int, island: Vector4, occupied: PackedVector2Array, height_at: Callable, world_seed: int, geography: RefCounted) -> void:
 	var center := Vector2(island.x, island.y)
 	var radii := Vector2(island.z, island.w)
 	var best := Vector3.ZERO
@@ -16,7 +16,7 @@ static func place(camps: Node3D, index: int, island: Vector4, occupied: PackedVe
 		var angle := (i % 24) * TAU / 24.0
 		var point := center - center.normalized().rotated(angle) * radii * (0.80 - floorf(i / 24.0) * 0.12)
 		var y: float = height_at.call(point.x, point.y)
-		if y < 0.48:
+		if y < 0.48 or geography.in_entrance(point):
 			continue
 		var gap := 3.4
 		for other in occupied:

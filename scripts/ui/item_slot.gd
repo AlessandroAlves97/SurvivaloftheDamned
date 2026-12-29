@@ -46,9 +46,13 @@ func _ready() -> void:
 	_count = _counter(HORIZONTAL_ALIGNMENT_RIGHT, VERTICAL_ALIGNMENT_BOTTOM)
 
 
+var _fraction := -1.0
+
+
 func set_item(id: String, count_text: String = "", key_hint: String = "", enough: bool = true) -> void:
 	var details: Dictionary = Catalog.ITEMS.get(id, {})
 	item_id = id
+	_fraction = -1.0
 	_icon.texture = details.get("icon")
 	_key.text = key_hint
 	_count.text = count_text
@@ -65,7 +69,21 @@ func set_item(id: String, count_text: String = "", key_hint: String = "", enough
 	tooltip_text = "%s\n%s" % [title, details["description"]] if not title.is_empty() else ""
 
 
+func show_durability(wear = null) -> void:
+	var limit := Catalog.durability(item_id)
+	if limit <= 0:
+		return
+	var left: int = wear.current(item_id) if wear != null else limit
+	_fraction = float(left) / limit
+	tooltip_text += "\nDurabilidade · %d / %d" % [left, limit]
+
+
 func _draw() -> void:
+	if _fraction >= 0.0:
+		var bar := Rect2(6, size.y - 6, size.x - 22, 3)
+		draw_rect(bar, Color("28363b"))
+		bar.size.x *= _fraction
+		draw_rect(bar, Color("7fd4b2") if _fraction > 0.25 else Color("ff855b"))
 	# A different silhouette for each state, even without colour.
 	var center := Vector2(10, size.y - 11)
 	match item_id:

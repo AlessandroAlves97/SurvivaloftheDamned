@@ -14,6 +14,10 @@ var _posing: bool = false
 @onready var _blade_tip: Marker3D = $PaddleRig/BladeTip
 
 
+func is_pulling() -> bool:
+	return _phase > 0.20 and _phase < 0.63
+
+
 func advance_stroke(edge: Vector3, direction: float, distance: float, delta: float) -> float:
 	if direction == 0.0 or edge.is_zero_approx():
 		_direction = 0.0

@@ -1,7 +1,8 @@
 extends RefCounted
 
 ## Saved games only contain data. The scene and every resource come from the project.
-const VERSION := 3
+const BuildRules := preload("res://scripts/structures/build_rules.gd")
+const VERSION := 6
 const Layout := preload("res://scripts/world/voyage_layout.gd")
 const MAX_BYTES := 32 * 1024 * 1024
 # A newer save is intact. Never roll it back to an unrelated older backup.
@@ -27,14 +28,19 @@ static func _read(path: String) -> Dictionary:
 		return UNSUPPORTED
 	if _number(state.get("generation")) and state.generation > Layout.GENERATION:
 		return UNSUPPORTED
-	if (state.get("version") != 1 and state.get("version") != 2 and state.get("version") != VERSION) or not state.has_all(["stamp", "player", "raft", "islands", "chart",
+	if not _supported(state.get("version"), VERSION) or not state.has_all(["stamp", "player", "raft", "islands", "chart",
 			"hour", "chests", "barrel", "planks", "sharks", "hunt", "spawn", "spears"]):
 		return {}
+	if not BuildRules.valid_save(state.get("bases", [])):
+		return {}
+	for piece: Dictionary in state.get("bases", []):
+		if piece.has("furniture") and (piece.kind != "floor" or not _valid_furniture(piece.furniture)):
+			return {}
 	if state.version == 1:
 		state.world_seed = 0
 		state.generation = 1
 	var generation = state.get("generation")
-	if (generation != 1 and generation != 2 and generation != Layout.GENERATION) or not _number(state.get("world_seed")):
+	if not _supported(generation, Layout.GENERATION) or not _number(state.get("world_seed")):
 		return {}
 	if state.world_seed < 0 or state.world_seed > 0x7ffffffe or state.world_seed != int(state.world_seed):
 		return {}
@@ -67,12 +73,52 @@ static func _read(path: String) -> Dictionary:
 	return state
 
 
+# JSON parses version counters as floats. Match numeric generations exactly.
+static func _supported(value: Variant, latest: int) -> bool:
+	return _number(value) and value >= 1 and value <= latest and value == int(value)
+
+
 static func _number(value: Variant) -> bool:
 	return (value is float or value is int) and is_finite(value)
 
 
 static func _valid_vector(value: Variant) -> bool:
 	return value is Array and value.size() == 3 and _number(value[0]) and _number(value[1]) and _number(value[2])
+
+
+static func _valid_furniture(records: Variant) -> bool:
+	if not records is Array:
+		return false
+	for record in records:
+		if not record is Dictionary or not _valid_vector(record.get("pos")) or not _number(record.get("yaw")):
+			return false
+		if record.pos[1] != 0 or maxf(absf(record.pos[0]), absf(record.pos[2])) >= BuildRules.WIDTH * 0.5:
+			return false
+		var state = record.get("state", {})
+		if not state is Dictionary:
+			return false
+		match record.get("item"):
+			"bed":
+				continue
+			"chest":
+				if not state.get("items") is Dictionary or not _number(state.get("hits")):
+					return false
+				for count in state.items.values():
+					if not _number(count) or count < 1 or count != int(count):
+						return false
+			"campfire":
+				if not _number(state.get("burn")) or not _number(state.get("cook")) or not state.get("fuel") is bool:
+					return false
+				if not state.get("still") is bool or state.get("food") not in ["", "fish", "shark_meat", "salt_canteen"]:
+					return false
+				if state.food == "salt_canteen" and not state.still:
+					return false
+			"furnace":
+				if not _number(state.get("left")) or state.get("metal") not in ["", "copper", "tin", "iron", "titanium"]:
+					return false
+			_:
+				return false
+	return true
 
 
 static func read(path: String) -> Dictionary:

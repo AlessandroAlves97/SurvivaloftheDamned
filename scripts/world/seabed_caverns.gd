@@ -18,16 +18,25 @@ var _meshes: Dictionary = {}
 func build(chunk: StaticBody3D, cave: Dictionary, clock: Callable, cut: Cut, step: float, height_at: Callable) -> void:
 	var passage := StaticBody3D.new()
 	passage.name = "Cavern_%d" % cave.id
-	passage.add_to_group("marine_cavern")
+	passage.add_to_group("land_cavern" if cave.get("dry", false) else "marine_cavern")
 	passage.position = Vector3(cave.pos.x, cave.floor_y, cave.pos.y) - chunk.position
 	passage.rotation.y = cave.yaw
 	chunk.add_child(passage)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = cave.seed
-	var veins: Array = VEINS[cave.tier]
+	var veins: Array = VEINS[cave.tier] if not cave.get("dry", false) else ["coal","copper","coal"]
 	# Redistribute the existing ore without changing deposit keys or loot.
 	# One metal sample stays on the floor alongside the loose stone.
 	var wall := cut.wall_loop(cave, step, height_at)
+	if cave.get("dry", false):
+		for i in veins.size():
+			var vein := Deposit.new()
+			var aim := Vector3(-3.6 if i == 1 else 3.6, 1.55, (i-1)*2.8)
+			vein.seam = Seam.new(wall, aim, veins[i], hash([cave.seed,i]))
+			vein.position = vein.seam.anchor
+			vein.setup("land_%d_%d" % [cave.id,i], veins[i], changes, clock)
+			passage.add_child(vein)
+		return
 	var loose := 3 if cave.tier == 0 else 1 + int(cave.seed) % (veins.size() - 1)
 	var first_side := -1 if rng.randf() < 0.5 else 1
 	for i in veins.size():
@@ -51,6 +60,13 @@ func build(chunk: StaticBody3D, cave: Dictionary, clock: Callable, cut: Cut, ste
 				offset.x = move_toward(offset.x, axis, 0.35)
 		node.setup("%d_%d" % [cave.id, i], veins[i], changes, clock)
 		passage.add_child(node)
+
+	var coal := Deposit.new()
+	var offset := Vector2(-first_side*2.1, -cave.length*0.5-1.1)
+	var floor_sample := cut.section(cave, cave.pos + offset.rotated(-cave.yaw), step)
+	coal.position = Vector3(offset.x, floor_sample.bed - cave.floor_y + 0.18, offset.y)
+	coal.setup("%d_coal" % cave.id, "coal", changes, clock)
+	passage.add_child(coal)
 
 	# Low, local fill under the vault. No shadow maps or distant lights.
 	var glow := OmniLight3D.new()

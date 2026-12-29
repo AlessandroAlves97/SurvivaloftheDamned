@@ -1,5 +1,6 @@
 extends StaticBody3D
 
+const Catalog := preload("res://scripts/items/item_catalog.gd")
 const FruitModels := preload("res://scripts/items/fruit_models.gd")
 const FruitTarget := preload("res://scripts/world/hanging_fruit.gd")
 const HarvestDebris := preload("res://scripts/effects/harvest_debris.gd")
@@ -63,8 +64,8 @@ func ripen() -> void:
 			_set_picked(i, false)
 
 
-func _drop_fruit() -> void:
-	if remaining != 0 and remaining != total_hits - 1:
+func _drop_fruit(first_hit: bool) -> void:
+	if remaining != 0 and not first_hit:
 		return
 	for i in _crop.size():
 		if not _crop[i].visible:
@@ -124,7 +125,7 @@ func punch_penalty() -> int:
 
 
 func can_take_tool_hit(tool: String) -> bool:
-	return remaining > 0 and ((kind == Kind.TREE and tool == "axe") or (kind == Kind.MINEABLE_ROCK and tool == "pickaxe"))
+	return remaining > 0 and ((kind == Kind.TREE and Catalog.kind(tool) == "axe") or (kind == Kind.MINEABLE_ROCK and Catalog.kind(tool) == "pickaxe"))
 
 
 func get_tool_prompt() -> String:
@@ -134,7 +135,8 @@ func get_tool_prompt() -> String:
 func take_tool_hit(tool: String, player: Node3D, impact_point: Vector3) -> void:
 	if not can_take_tool_hit(tool):
 		return
-	remaining -= 1
+	var first_hit := remaining == total_hits
+	remaining = maxi(0, remaining - Catalog.power(tool))
 	remaining_changed.emit(remaining)
 	var seed_value: int = hash([name, remaining])
 	if kind == Kind.MINEABLE_ROCK:
@@ -144,7 +146,7 @@ func take_tool_hit(tool: String, player: Node3D, impact_point: Vector3) -> void:
 			impact_point = global_position + Vector3.UP * scale.y * 0.20
 		HarvestDebris.scatter(self, standing.mesh, impact_point, 7 if final_blow else 3, chip_size, seed_value)
 	else:
-		_drop_fruit()
+		_drop_fruit(first_hit)
 		HarvestDebris.scatter(self, HarvestDebris.wood_chip, impact_point, 4, 0.13, seed_value)
 	if remaining > 0:
 		if kind == Kind.MINEABLE_ROCK:

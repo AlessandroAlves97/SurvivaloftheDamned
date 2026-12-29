@@ -2,7 +2,8 @@ extends StaticBody3D
 
 const Catalog := preload("res://scripts/items/item_catalog.gd")
 const Debris := preload("res://scripts/effects/harvest_debris.gd")
-const HITS := {"stone": 4, "copper": 5, "tin": 6}
+const HITS := {"stone": 4, "copper": 5, "tin": 6, "coal": 3, "iron": 6, "titanium": 6}
+const REQUIRED := {"iron": 1, "titanium": 3}
 const RENEW_SECONDS := 600.0
 const Ore := preload("res://scripts/world/ore_mesh.gd")
 const Seam := preload("res://scripts/world/ore_seam.gd")
@@ -71,7 +72,10 @@ func _physics_process(_delta: float) -> void:
 
 
 func get_interaction_prompt() -> String:
-	var requirement := "Use a picareta" if HITS.has(mineral) else "Requer equipamento de mineração avançado"
+	var requirement := "Use a picareta"
+	if REQUIRED.has(mineral):
+		var metal := "cobre" if mineral == "iron" else "ferro"
+		requirement = "Requer equipamento avançado · picareta de %s ou melhor" % metal
 	return "%s · %s" % [Catalog.ITEMS[mineral].name, requirement]
 
 
@@ -80,18 +84,19 @@ func get_tool_prompt() -> String:
 
 
 func can_take_tool_hit(tool: String) -> bool:
-	return remaining > 0 and tool == "pickaxe" and HITS.has(mineral)
+	return remaining > 0 and Catalog.kind(tool) == "pickaxe" and HITS.has(mineral) and Catalog.grade(tool) >= REQUIRED.get(mineral, 0)
 
 
 func take_tool_hit(tool: String, player: Node3D, impact: Vector3) -> void:
 	if not can_take_tool_hit(tool):
 		return
 	Debris.scatter(get_parent(), Ore.sample(mineral), impact, 4, 0.11, _yield_seed + remaining)
-	if remaining > 1:
-		_state[key] = {"left": remaining - 1}
+	var strength := Catalog.power(tool)
+	if remaining > strength:
+		_state[key] = {"left": remaining - strength}
 	else:
 		_state[key] = {"left": 0, "due": _clock.call() + RENEW_SECONDS}
-		var amount := (3 if mineral == "stone" else 2) + _yield_seed % 2
+		var amount: int = {"stone": 3, "coal": 5}.get(mineral, 2) + _yield_seed % 2
 		player.receive_resources({mineral: amount}, "+%d %s" % [amount, Catalog.ITEMS[mineral].name.to_lower()])
 	_refresh()
 

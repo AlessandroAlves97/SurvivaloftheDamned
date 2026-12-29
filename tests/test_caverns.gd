@@ -141,12 +141,12 @@ func _run() -> void:
 			if node.seam != null:
 				seams += 1
 				_check_seam(node)
-			elif node.mineral != "stone":
+			elif node.mineral not in ["stone", "coal"]:
 				loose += 1
 			_check(Catalog.ITEMS.has(node.mineral), "item de minério válido")
 			if node.mineral in ["iron", "titanium"]:
 				_mine(node)
-				_check(node.remaining == 1 and p.inventory.get(node.mineral, 0) == 0, "minério avançado preservado")
+				_check(node.remaining == Deposit.HITS[node.mineral] and p.inventory.get(node.mineral, 0) == 0, "minério avançado preservado")
 			elif node.mineral == "tin" or (index == 0 and node.mineral == "copper"):
 				var before: int = p.inventory.get(node.mineral, 0)
 				var width := node._visual.mesh.get_aabb().get_longest_axis_size()
@@ -158,6 +158,11 @@ func _run() -> void:
 				var count: int = p.inventory.get(node.mineral, 0)
 				node.take_tool_hit("pickaxe", p, node.global_position)
 				_check(count > before and p.inventory.get(node.mineral, 0) == count, "uma recompensa por veio")
+			elif node.mineral == "coal":
+				var before: int = p.inventory.coal
+				for i in 3:
+					_mine(node)
+				_check(not node.visible and p.inventory.coal >= before+5, "carvão perto da entrada")
 			elif index == 0 and node.mineral == "stone":
 				_mine(node)
 				_check(node.remaining == 3 and node._visual.scale.x < 1.0, "desgaste progressivo")

@@ -3,7 +3,7 @@ extends RefCounted
 # Only solid terrain and attack targets. Pickups should not shield a predator.
 const TARGET_MASK := 1 | 8
 const PUNCH_DAMAGE := 8.0
-const TOOL_DAMAGE := {"axe": 18.0, "pickaxe": 14.0}
+const TOOL_DAMAGE := {"hammer": 16.0, "axe": 18.0, "pickaxe": 14.0}
 const TOOL_RANGE := 2.05
 const SPEAR_THROW_DAMAGE := 31.0
 const MELEE := {

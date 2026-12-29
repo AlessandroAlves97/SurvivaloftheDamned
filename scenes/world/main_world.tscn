@@ -1,4 +1,4 @@
-[gd_scene load_steps=18 format=3 uid="uid://d3x7n5m1q9v8w"]
+[gd_scene load_steps=19 format=3 uid="uid://d3x7n5m1q9v8w"]
 
 [ext_resource type="Script" path="res://scripts/world/ocean_environment.gd" id="1_ocean_env"]
 [ext_resource type="Shader" path="res://shaders/ocean.gdshader" id="2_ocean_shader"]
@@ -10,6 +10,7 @@
 [ext_resource type="Shader" path="res://shaders/ocean_sky.gdshader" id="8_ocean_sky"]
 [ext_resource type="Script" path="res://scripts/world/ocean_surface.gd" id="9_surface"]
 [ext_resource type="Script" path="res://scripts/items/salvage_barrel.gd" id="10_barrel"]
+[ext_resource type="Script" path="res://scripts/structures/land_builder.gd" id="11_bases"]
 
 [sub_resource type="FastNoiseLite" id="Noise_wind"]
 seed = 13291
@@ -123,6 +124,9 @@ position = Vector3(-4.2, -0.05, 5.1)
 collision_layer = 2
 collision_mask = 0
 script = ExtResource("10_barrel")
+
+[node name="Bases" type="Node3D" parent="."]
+script = ExtResource("11_bases")
 
 [node name="Player" parent="." instance=ExtResource("4_player_scene")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 1.18)

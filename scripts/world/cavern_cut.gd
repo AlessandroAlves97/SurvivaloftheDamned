@@ -43,6 +43,7 @@ var _normals := PackedVector3Array()
 var _colors := PackedColorArray()
 var _indices := PackedInt32Array()
 var _origin: Vector2
+var _dry := false
 var _noise := FastNoiseLite.new()
 
 
@@ -54,6 +55,7 @@ func _init() -> void:
 # The gallery can straddle unloaded tiles. Sample the actual triangle
 # instead of guessing a constant height for each deposit.
 func section(cave: Dictionary, at: Vector2, step: float) -> Sample:
+	_dry = cave.get("dry", false)
 	_noise.seed = cave.seed
 	var p := (at / step).floor() * step
 	var uv := (at - p) / step
@@ -76,6 +78,7 @@ func section(cave: Dictionary, at: Vector2, step: float) -> Sample:
 # tile boundaries, so follow the edges by grid address even in unloaded tiles.
 # Each column runs from the vault to the bed, in the passage's local space.
 func wall_loop(cave: Dictionary, step: float, height_at: Callable) -> Array[PackedVector3Array]:
+	_dry = cave.get("dry", false)
 	_noise.seed = cave.seed
 	var grid: Dictionary[Vector2i, Sample] = {}
 	var inside := Vector2i((cave.pos / step).round())
@@ -132,6 +135,7 @@ func carve(data: Array, origin: Vector2, caves: Array, cells: int, step: float) 
 		var end := Vector2i(((center + Vector2.ONE * radius) / step).ceil()).min(Vector2i(cells, cells))
 		if start.x >= end.x or start.y >= end.y:
 			continue
+		_dry = cave.get("dry", false)
 		_noise.seed = cave.seed
 		_rng.seed = cave.seed ^ hash(origin)
 		var samples: Dictionary[int, Sample] = {}
@@ -139,7 +143,8 @@ func carve(data: Array, origin: Vector2, caves: Array, cells: int, step: float) 
 			for x in range(start.x, end.x + 1):
 				var i := z * row + x
 				samples[i] = _sample(cave, _vertices[i])
-				_colors[i].g = maxf(_colors[i].g, smoothstep(-3.7, 0.0, samples[i].mouth))
+				if not _dry:
+					_colors[i].g = maxf(_colors[i].g, smoothstep(-3.7, 0.0, samples[i].mouth))
 				if x == start.x or z == start.y:
 					continue
 				var face := ((z - 1) * cells + x - 1) * 6
@@ -171,6 +176,17 @@ func _sample(cave: Dictionary, vertex: Vector3) -> Sample:
 	var offset: float = p.x - cave.bend * sin(t * PI)
 	var grain := _noise.get_noise_2dv(p)
 	var lobes := _noise.get_noise_2dv(p * 0.48 + Vector2(52, 7))
+	if _dry:
+		# The two open approaches merge back into the uncut hillside.
+		var distance := absf(p.y) - half
+		var side := absf(offset)
+		var flare := smoothstep(0.0, 5.5, distance)
+		s.chamber = 3.6 + 0.89*grain + 0.82*lobes + 1.1*flare - Vector2(offset, maxf(0.0, distance-6.6)).length()
+		s.mouth = distance + grain * 1.44 + lobes * 0.8 - 0.19 * offset
+		var scree := smoothstep(1.45, 4.5, side)
+		s.bed = lerpf(cave.floor_y + grain*0.25 + scree*0.49, s.top, smoothstep(3.8, 8.0, distance))
+		s.roof = clampf(cave.floor_y + cave.height + lobes*0.82 + grain*0.5 - 1.46*scree, s.bed, s.top)
+		return s
 	var radius: float = cave.width * 0.54 + 1.5 + 1.1 * lobes + 0.72 * grain
 	# Bulges follow the strata instead of forming parallel tunnel walls.
 	var chamber_offset := sin(PI * t) * sin(TAU * t + cave.seed % 19)
@@ -194,6 +210,13 @@ func _cut(a: Sample, b: Sample, c: Sample, face: int) -> void:
 	var tri: Array[Sample] = [a, b, c]
 	var inside := _clip(tri, false, true)
 	_fan(inside, 0)
+	if _dry:
+		_indices[face] = -1
+		_fan(_clip(tri, false, false, true), 2)
+		var covered := _clip(inside, true, true)
+		_fan(covered, 1)
+		_fan(covered, 2)
+		return
 	if maxf(a.mouth, maxf(b.mouth, c.mouth)) > 0:
 		_indices[face] = -1
 		_fan(_clip(tri, true, false), 2)
@@ -202,7 +225,7 @@ func _cut(a: Sample, b: Sample, c: Sample, face: int) -> void:
 
 
 # The edge shared by the two clipped polygons is also the exact rim of the wall.
-func _clip(points: Array[Sample], opening: bool, build_wall: bool) -> Array[Sample]:
+func _clip(points: Array[Sample], opening: bool, build_wall: bool, exterior := false) -> Array[Sample]:
 	var result: Array[Sample] = []
 	var a := points.back() as Sample
 	var first: Sample
@@ -210,6 +233,9 @@ func _clip(points: Array[Sample], opening: bool, build_wall: bool) -> Array[Samp
 	for b in points:
 		var keep_a := a.mouth <= 0 if opening else a.chamber > 0
 		var keep_b := b.mouth <= 0 if opening else b.chamber > 0
+		if exterior:
+			keep_a = not keep_a
+			keep_b = not keep_b
 		if keep_a != keep_b:
 			var cut := a.crossing(b, opening)
 			result.append(cut)
@@ -224,6 +250,18 @@ func _clip(points: Array[Sample], opening: bool, build_wall: bool) -> Array[Samp
 		if opening:
 			_wall(first, last, true)
 		else:
+			if _dry and (first.mouth > 0 or last.mouth > 0):
+				# Split both wall strips at exactly the same portal vertex.
+				if first.mouth <= 0 or last.mouth <= 0:
+					var lip := last.crossing(first, true)
+					_wall(last, lip, false)
+					_wall(lip, first, false)
+					if last.mouth > 0:
+						_wall(last, lip, true)
+					else:
+						_wall(lip, first, true)
+					return result
+				_wall(last, first, true)
 			_wall(last, first, false)
 	return result
 
@@ -234,12 +272,22 @@ func _fan(poly: Array[Sample], layer: int) -> void:
 		var b := poly[i-1]
 		var c := poly[i]
 		match layer:
-			0: _triangle(a.at(a.bed), b.at(b.bed), c.at(c.bed), 0.48, 0.68)
+			0:
+				var start := _colors.size()
+				_triangle(a.at(a.bed), b.at(b.bed), c.at(c.bed), 0.48, 0.68)
+				if _dry and _colors.size() > start:
+					for j in 3:
+						var sample: Sample = [a,b,c][j]
+						var sun := smoothstep(-2.2, 4.2, sample.mouth)
+						_colors[start+j] = Color(smoothstep(3.2, 8.1, sample.mouth), 0.85*(1.0-sun), 1.0-sun)
 			1: _triangle(a.at(a.roof), c.at(c.roof), b.at(b.roof), 1.0)
 			2:
 				var first := _colors.size()
 				_triangle(a.at(a.top), b.at(b.top), c.at(c.top), 1.0)
-				if _colors.size() > first:
+				if _dry and _colors.size() > first:
+					for j in 3:
+						_colors[first+j] = Color(1,0,0)
+				elif _colors.size() > first:
 					_colors[first].g = smoothstep(-3.7, 0.0, a.mouth)
 					_colors[first+1].g = smoothstep(-3.7, 0.0, b.mouth)
 					_colors[first+2].g = smoothstep(-3.7, 0.0, c.mouth)
@@ -250,7 +298,10 @@ func _stratum(s: Sample, opening: bool, t: float) -> Vector3:
 	if t > 0 and t < 1:
 		var p := s.point + _origin
 		var shift := Vector2(_noise.get_noise_3d(p.x, v.y, p.y), _noise.get_noise_3d(p.y, v.y, -p.x))
-		v += Vector3(shift.x, 0, shift.y) * 1.06
+		var strength := 1.06
+		if _dry:
+			strength = minf(0.7, absf(s.top - s.roof if opening else s.roof - s.bed)*0.5)
+		v += Vector3(shift.x, 0, shift.y) * strength
 	return v
 
 
@@ -258,7 +309,12 @@ func _wall(a: Sample, b: Sample, opening: bool) -> void:
 	var u := _stratum(a, opening, 0)
 	var v := _stratum(b, opening, 0)
 	var length := a.point.distance_to(b.point)
-	if length > 0.45:
+	if _dry and not opening and length > 0.55 and maxf(a.mouth, b.mouth) < 4.5:
+		var place := a.at(a.bed).lerp(b.at(b.bed), 0.5)
+		var rock_size := _noise.get_noise_2dv(a.point + _origin)
+		if rock_size > -0.18:
+			_cluster(place, atan2(u.z-v.z, v.x-u.x), 0.29+0.94*rock_size)
+	if length > 0.45 and not _dry:
 		# Embed small fallen slabs at the actual water/rock boundary.
 		var tangent := (v-u).normalized()
 		var yaw := atan2(-tangent.z, tangent.x)

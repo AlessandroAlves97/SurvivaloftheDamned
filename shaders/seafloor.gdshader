@@ -111,6 +111,7 @@ void fragment() {
 
 	if (v_cavern > 0.01) {
 		vec2 face = vec2(dot(xz, vec2(0.87, 0.51)), depth + 0.16 * xz.x - 0.06 * xz.y);
+		face.y -= max(v_world_pos.y, 0.0);
 		float warp = fbm(face * 0.8);
 		float cracks = abs(sin(face.y * 3.8 + warp * 4.2 + n_detail));
 		float weather = value_noise(face * 13.0 + xz * 4.2);
@@ -123,6 +124,7 @@ void fragment() {
 		base_col = mix(base_col, shale, smoothstep(0.09, 0.91, v_cavern + (warp - 0.5) * 0.38));
 		base_col *= (1.0 - v_shade) * (1.0 + (weather + sediment - 1.0) * v_shade);
 		base_col = mix(base_col, vec3(0.067,0.076,0.069) * (sediment + rubble * 0.82), v_shade);
+		dry_ground = mix(dry_ground, shale * (1.0 - v_shade * 0.5), smoothstep(0.0, 0.74, v_cavern));
 		caustics *= mix(1.0, 0.09, smoothstep(0.0, 0.65, v_cavern));
 	}
 	ALBEDO = mix(base_col + caustic_color * caustics * mix(0.38, 0.88, smoothstep(0.0, 5.0, depth)), dry_ground, dry_shore);

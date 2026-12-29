@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Deposit := preload("res://scripts/world/marine_deposit.gd")
 const FruitPickup := preload("res://scripts/world/fruit_pickup.gd")
 const Catalog := preload("res://scripts/items/item_catalog.gd")
 const IslandRelief := preload("res://scripts/world/island_relief.gd")
@@ -16,6 +17,8 @@ const RENEW_SECONDS := {
 	Prop.BOULDER: 600.0, Prop.MINEABLE_ROCK: 600.0,
 }
 
+var _geography: RefCounted
+var _coal_by_tile: Dictionary[Vector2i, Array] = {}
 var _islands: Array[Vector4]
 var _island := 0
 var _tree_number := 0
@@ -33,6 +36,7 @@ var _next_id: int = 0
 
 
 func initialize(extent: float, height_at: Callable, camps: Node3D, geography: RefCounted) -> void:
+	_geography = geography
 	_islands = geography.islands
 	var world_seed: int = geography.world_seed
 	_drops = Node3D.new()
@@ -79,7 +83,45 @@ func initialize(extent: float, height_at: Callable, camps: Node3D, geography: Re
 		if island.z >= 26.0:
 			_grow_forest(island, mini(roundi(area / 56.0), 156), occupied, forest_rng, canopy)
 		if index != 0:
-			IslandCache.place(camps, index, island, occupied, height_at, world_seed)
+			IslandCache.place(camps, index, island, occupied, height_at, world_seed, geography)
+		_plan_coal(index, island, occupied, camps)
+
+
+# Independent stream: additional deposits must not renumber trees or existing saves.
+func _plan_coal(index: int, island: Vector4, occupied: PackedVector2Array, camps: Node3D) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([_geography.world_seed, index, 15477])
+	var center := Vector2(island.x, island.y)
+	var radii := Vector2(island.z, island.w)
+	var count := clampi(ceili(island.z/11.0), 1, 5)
+	var placed := 0
+	var camp := camps.get_node_or_null("CastawayCamp%d" % index) as Node3D
+	for attempt in 80:
+		var point := center + Vector2.from_angle(rng.randf()*TAU)*radii*rng.randf_range(0.56,0.8)
+		if not _has_clearance(point, occupied, 1.55 if attempt < 48 else 1.02):
+			continue
+		if camp and point.distance_to(Vector2(camp.position.x,camp.position.z)) < 2.0:
+			continue
+		var y: float = _height_at.call(point.x,point.y)
+		if y < 0.48 or _geography.in_entrance(point):
+			continue
+		var key := Vector2i((point/_extent).floor())
+		if not _coal_by_tile.has(key):
+			_coal_by_tile[key] = []
+		_coal_by_tile[key].append({"id": "shore_%d_%d" % [index,placed], "pos": Vector3(point.x,y+0.16,point.y)})
+		occupied.append(point)
+		placed += 1
+		if placed == count:
+			break
+
+
+func place_coal(chunk: Node3D, key: Vector2i, changes: Dictionary) -> void:
+	for entry: Dictionary in _coal_by_tile.get(key, []):
+		var rock := Deposit.new()
+		rock.position = entry.pos - chunk.position
+		rock.add_to_group("shore_deposit")
+		rock.setup(entry.id, "coal", changes, elapsed)
+		chunk.add_child(rock)
 
 
 func _grow_forest(island: Vector4, quota: int, occupied: PackedVector2Array, rng: RandomNumberGenerator, canopy: FastNoiseLite) -> void:
@@ -165,7 +207,7 @@ func _scatter_grass(island: Vector4, patch_count: int, rng: RandomNumberGenerato
 
 func _add_prop(kind: Prop, point: Vector2, size: float, yaw: float, palm: bool = false, amount: int = 0) -> void:
 	var y: float = _height_at.call(point.x, point.y)
-	if y < 0.28:
+	if y < 0.28 or _geography.in_entrance(point):
 		return
 	var key := Vector2i(floori(point.x / _extent), floori(point.y / _extent))
 	if not _layout.has(key):
@@ -456,7 +498,7 @@ func _relocate(entry: Dictionary, chunks: Dictionary) -> bool:
 
 
 func _clear(point: Vector3, radius: float, chunks: Dictionary, ignore_id := -1) -> bool:
-	if point.y < 0.28:
+	if point.y < 0.28 or _geography.in_entrance(Vector2(point.x, point.z)):
 		return false
 	for axis: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
 		var p := Vector2(point.x, point.z) + axis * minf(0.68, radius)
@@ -593,6 +635,7 @@ func _add_sapling(props: Node3D, entry: Dictionary) -> void:
 	sapling.position = entry.position
 	sapling.rotation.y = entry.yaw
 	sapling.scale = _young_scale(entry)
+	sapling.add_to_group("saplings")
 	props.add_child(sapling)
 
 

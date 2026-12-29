@@ -230,6 +230,15 @@ func _sample_height(point: Vector2, islands: Array[Vector4] = _layout.islands, c
 		var wreck_flat: float = 1.0 - smoothstep(8.0, 17.0, point.distance_to(_layout.wreck))
 		height = lerpf(height, -23.0, wreck_flat)
 	if _layout.generation >= 2:
+		if _layout.land_by_tile.has(_chunk_at(point)):
+			for cave: Dictionary in _layout.land_by_tile[_chunk_at(point)]:
+				var p: Vector2 = (point - cave.pos).rotated(cave.yaw)
+				var ridge := (1.0 - smoothstep(2.2, 13.5, absf(p.x) + rolling + 0.24*p.y)) * (1.0 - smoothstep(2.0, 6.5, absf(p.y) - cave.length*0.5 + 0.18*p.x))
+				var crown: float = cave.floor_y + cave.height + 2.2 + crags * 1.3 + rolling * 0.63
+				# Keep both approaches walkable even beside a tall hill.
+				var approach := (1.0 - smoothstep(2.0, 7.5, absf(p.x))) * (1.0 - smoothstep(8.0, 14.0, absf(p.y)-cave.length*0.5))
+				height = lerpf(height, minf(height, 3.51 + crags*0.27), approach)
+				height = lerpf(height, maxf(height, crown), ridge)
 		return height
 	height = Waters.basin_height(point, height, rolling, _layout.sites)
 	return IslandRelief.height_at(point, clampf(height, -142.0, -8.5), rolling, crags, islands)
@@ -300,9 +309,11 @@ func _mesh_chunk(key: Vector2i, heights: PackedFloat32Array) -> StaticBody3D:
 	data[Mesh.ARRAY_COLOR] = colors
 	data[Mesh.ARRAY_INDEX] = indices
 	var cut: CavernCut
-	if _layout.caves_by_tile.has(key):
+	var passages: Array = _layout.caves_by_tile.get(key, []).duplicate()
+	passages.append_array(_layout.land_by_tile.get(key, []))
+	if not passages.is_empty():
 		cut = CavernCut.new()
-		cut.carve(data, origin, _layout.caves_by_tile[key], CELLS, GRID_STEP)
+		cut.carve(data, origin, passages, CELLS, GRID_STEP)
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
 	var chunk := StaticBody3D.new()
@@ -322,7 +333,8 @@ func _mesh_chunk(key: Vector2i, heights: PackedFloat32Array) -> StaticBody3D:
 	_corals.populate(chunk, key, CHUNK_SIZE, height_at, _layout)
 	if cut:
 		caverns.add_scree(chunk, cut.rocks)
-	for cave: Dictionary in _layout.caves_by_tile.get(key, []):
+	_island_population.place_coal(chunk, key, caverns.changes)
+	for cave: Dictionary in passages:
 		if _chunk_at(cave.pos) == key:
 			caverns.build(chunk, cave, _island_population.elapsed, cut, GRID_STEP, height_at)
 	return chunk

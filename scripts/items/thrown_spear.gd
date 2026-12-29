@@ -12,6 +12,7 @@ var _velocity: Vector3
 var _tip: Vector3
 var _elapsed: float
 var _settled: bool
+var condition := preload("res://scripts/items/item_catalog.gd").durability("spear")
 
 
 func _ready() -> void:
@@ -58,6 +59,13 @@ func _physics_process(delta: float) -> void:
 		while struck_raft and not struck_raft.is_in_group("raft"):
 			struck_raft = struck_raft.get_parent()
 		Combat.hit(collider, Combat.SPEAR_THROW_DAMAGE, _owner_player.get_ref())
+		condition -= 1
+		if condition <= 0:
+			var owner_player: Node = _owner_player.get_ref()
+			if owner_player:
+				owner_player._show_feedback("A lança se partiu no impacto.")
+			queue_free()
+			return
 		_pose(hit.position - _velocity.normalized() * 0.025, _velocity.normalized())
 		if struck_raft:
 			call_deferred("reparent", struck_raft, true)
@@ -93,5 +101,5 @@ func interact(player: Node) -> void:
 	if not _settled:
 		return
 	_settled = false
-	player.collect_spear(_original_slot)
+	player.collect_spear(_original_slot, condition)
 	queue_free()

@@ -234,6 +234,8 @@ func get_interaction_prompt(equipped := "") -> String:
 
 
 func interact(player: Node) -> void:
+	if get_parent().is_in_group("land_foundation") and not player.can_use_fixture(self):
+		return
 	var equipped: String = player._get_equipped_item()
 	if _food.is_empty() and equipped == "distiller":
 		if not _still:

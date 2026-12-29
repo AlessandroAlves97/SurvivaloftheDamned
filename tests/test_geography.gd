@@ -128,6 +128,18 @@ func _run() -> void:
 	_check(upgraded.raft.furniture[0].state.items == {"salt_canteen": 2} and upgraded.raft.furniture[1].state.food == "salt_canteen", "v2 conserva mobília e destilação")
 	# A current backup must not hide the presence of a newer primary.
 	DirAccess.copy_absolute(path, path + ".bak")
+	var v3 := State.capture(current_scene)
+	v3.version = 3
+	v3.stamp = "2026-12-01 12:00:00"
+	v3.generation = 3
+	v3.world_seed = 739
+	v3.player.erase("wear")
+	payload = JSON.stringify(v3)
+	file = FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify({"checksum": payload.sha256_text(), "payload": payload}))
+	file.close()
+	var retained := File.read(path)
+	_check(retained.get("generation") == 3 and retained.get("world_seed") == 739, "formato 3 mantém a geografia")
 	for future in [{"version": File.VERSION + 1}, {"version": File.VERSION, "generation": Layout.GENERATION + 1}]:
 		old.merge(future, true)
 		payload = JSON.stringify(old)

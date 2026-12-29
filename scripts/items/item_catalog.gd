@@ -8,7 +8,7 @@ const SEAFOOD := {
 }
 const ROASTS := {"fish": "cooked_fish", "shark_meat": "cooked_shark_meat"}
 const CANTEENS := ["canteen", "empty_canteen", "salt_canteen"]
-const ORE_COLORS := {"copper": "439c79", "tin": "957857", "iron": "b75739", "titanium": "666984"}
+const ORE_COLORS := {"coal": "25252a", "copper": "439c79", "tin": "957857", "iron": "b75739", "titanium": "666984"}
 const ITEMS := {
 	"wood": {
 		"name": "Madeira",
@@ -37,7 +37,7 @@ const ITEMS := {
 	},
 	"chest": {
 		"name": "Baú de armazenamento",
-		"description": "Guarda até 50 itens. Equipe na HotBar e use [Clique Esq.] em uma área livre do convés para posicioná-lo.",
+		"description": "Guarda até 50 itens. Equipe na HotBar e use [Clique Esq.] no convés ou em uma fundação livre.",
 		"icon": preload("res://assets/ui/items/chest.png"),
 	},
 	"canteen": {
@@ -75,6 +75,81 @@ const ITEMS := {
 		"description": "Folhas resistentes colhidas nas ilhas. Servem para amarrar peças na fabricação de equipamentos.",
 		"icon": preload("res://assets/ui/items/fiber.png"),
 	},
+	"coal": {
+		"name": "Carvão mineral",
+		"description": "Combustível da fornalha. Procure rochas negras nas ilhas e nas grutas submersas.",
+		"icon": preload("res://assets/ui/items/coal.svg"),
+	},
+	"furnace": {
+		"name": "Fornalha de pedra",
+		"description": "Coloque no convés ou em uma fundação. Equipe o minério e use [E] com carvão na mochila. Recolha a barra com [E].",
+		"icon": preload("res://assets/ui/items/furnace.svg"),
+	},
+	"copper_ingot": {
+		"name": "Barra de cobre",
+		"description": "Metal fundido na fornalha. Use na fabricação de ferramentas.",
+		"icon": preload("res://assets/ui/items/copper_ingot.svg"),
+	},
+	"copper_axe": {
+		"name": "Machado de cobre",
+		"description": "Mesmo ritmo da pedra, com maior durabilidade.",
+		"icon": preload("res://assets/ui/items/copper_axe.svg"),
+	},
+	"copper_pickaxe": {
+		"name": "Picareta de cobre",
+		"description": "Mesmo ritmo da pedra, com maior durabilidade.",
+		"icon": preload("res://assets/ui/items/copper_pickaxe.svg"),
+	},
+	"copper_hammer": {
+		"name": "Martelo de cobre",
+		"description": "Constrói e melhora estruturas em terra firme. Também serve para combate.",
+		"icon": preload("res://assets/ui/items/copper_hammer.svg"),
+	},
+	"tin_ingot": {
+		"name": "Barra de estanho",
+		"description": "Metal fundido na fornalha. Use na fabricação de ferramentas.",
+		"icon": preload("res://assets/ui/items/tin_ingot.svg"),
+	},
+	"tin_axe": {
+		"name": "Machado de estanho",
+		"description": "Mesmo ritmo da pedra, com maior durabilidade.",
+		"icon": preload("res://assets/ui/items/tin_axe.svg"),
+	},
+	"tin_pickaxe": {
+		"name": "Picareta de estanho",
+		"description": "Mesmo ritmo da pedra, com maior durabilidade.",
+		"icon": preload("res://assets/ui/items/tin_pickaxe.svg"),
+	},
+	"iron_ingot": {
+		"name": "Barra de ferro",
+		"description": "Metal fundido na fornalha. Use na fabricação de ferramentas.",
+		"icon": preload("res://assets/ui/items/iron_ingot.svg"),
+	},
+	"iron_axe": {
+		"name": "Machado de ferro",
+		"description": "Reduz o número de golpes para extrair recursos.",
+		"icon": preload("res://assets/ui/items/iron_axe.svg"),
+	},
+	"iron_pickaxe": {
+		"name": "Picareta de ferro",
+		"description": "Reduz o número de golpes para extrair recursos.",
+		"icon": preload("res://assets/ui/items/iron_pickaxe.svg"),
+	},
+	"titanium_ingot": {
+		"name": "Barra de titânio",
+		"description": "Metal fundido na fornalha. Use na fabricação de ferramentas.",
+		"icon": preload("res://assets/ui/items/titanium_ingot.svg"),
+	},
+	"titanium_axe": {
+		"name": "Machado de titânio",
+		"description": "Reduz o número de golpes para extrair recursos.",
+		"icon": preload("res://assets/ui/items/titanium_axe.svg"),
+	},
+	"titanium_pickaxe": {
+		"name": "Picareta de titânio",
+		"description": "Reduz o número de golpes para extrair recursos.",
+		"icon": preload("res://assets/ui/items/titanium_pickaxe.svg"),
+	},
 	"copper": {
 		"name": "Minério de cobre",
 		"description": "A crosta verde denuncia o cobre na rocha. Extraído nas grutas com a picareta de pedra.",
@@ -87,12 +162,12 @@ const ITEMS := {
 	},
 	"iron": {
 		"name": "Minério de ferro",
-		"description": "Uma faixa de hematita. Exige uma ferramenta de mineração mais resistente.",
+		"description": "Uma faixa de hematita. Extraia com a picareta de cobre ou superior.",
 		"icon": preload("res://assets/ui/items/iron.svg"),
 	},
 	"titanium": {
 		"name": "Minério de titânio",
-		"description": "Ilmenita de águas profundas. Exige equipamento de mineração avançado.",
+		"description": "Ilmenita de águas profundas. Extraia com a picareta de ferro ou superior.",
 		"icon": preload("res://assets/ui/items/titanium.svg"),
 	},
 	"clay": {
@@ -122,12 +197,12 @@ const ITEMS := {
 	},
 	"bed": {
 		"name": "Cama de fibras",
-		"description": "Esteira de fibras sobre tábuas amarradas. Use [E] à noite para dormir até o amanhecer e recuperar vida.",
+		"description": "Posicione no convés ou em uma fundação. Use [E] à noite para dormir até o amanhecer e recuperar vida.",
 		"icon": preload("res://assets/ui/items/bed.png"),
 	},
 	"campfire": {
 		"name": "Fogueira",
-		"description": "Posicione no convés e use [E] com duas pedras no inventário para acender. Use [E] de novo para assar um peixe.",
+		"description": "Posicione no convés ou em uma fundação e use [E] com duas pedras no inventário para acender. Use [E] de novo para assar um peixe.",
 		"icon": preload("res://assets/ui/items/campfire.png"),
 	},
 	"dagger": {
@@ -202,8 +277,42 @@ const RECIPES := {
 	"dagger": {"wood": 1, "stone": 2, "fiber": 1},
 	"spear": {"wood": 3, "stone": 1, "fiber": 2},
 	"distiller": {"wood": 2, "clay": 2, "fiber": 3},
+	"furnace": {"stone": 6, "coal": 2},
+	"copper_axe": {"copper_ingot": 2, "wood": 2, "fiber": 1},
+	"copper_pickaxe": {"copper_ingot": 3, "wood": 2, "fiber": 1},
+	"copper_hammer": {"copper_ingot": 2, "wood": 2, "fiber": 1},
+	"tin_axe": {"tin_ingot": 2, "wood": 2, "fiber": 1},
+	"tin_pickaxe": {"tin_ingot": 3, "wood": 2, "fiber": 1},
+	"iron_axe": {"iron_ingot": 2, "wood": 2, "fiber": 1},
+	"iron_pickaxe": {"iron_ingot": 3, "wood": 2, "fiber": 1},
+	"titanium_axe": {"titanium_ingot": 2, "wood": 2, "fiber": 1},
+	"titanium_pickaxe": {"titanium_ingot": 3, "wood": 2, "fiber": 1},
 }
-const UNIQUE_CRAFTS := ["axe", "pickaxe", "paddle", "fishing_rod", "helm", "dagger"]
+const UNIQUE_CRAFTS := ["axe", "pickaxe", "hammer", "paddle", "fishing_rod", "helm", "dagger"]
+
+
+const METALS := ["copper", "tin", "iron", "titanium"]
+const METAL_COLORS := {"copper": "cc7647", "tin": "d7ceac", "iron": "85959e", "titanium": "98a0d6"}
+
+
+static func kind(id: String) -> String:
+	return id.get_slice("_", 1) if grade(id) > 0 else id
+
+
+static func grade(id: String) -> int:
+	if "_" not in id or id.get_slice("_", 1) not in ["axe", "pickaxe", "hammer"]:
+		return 0
+	return METALS.find(id.get_slice("_", 0)) + 1
+
+
+static func power(id: String) -> int:
+	return maxi(1, grade(id) - 1)
+
+
+static func durability(id: String) -> int:
+	if kind(id) in ["axe", "pickaxe", "hammer"]:
+		return [60, 120, 180, 270, 420][grade(id)]
+	return {"dagger": 60, "spear": 45, "fishing_rod": 60, "paddle": 300}.get(id, 0)
 
 
 static func can_craft(item_id: String, inventory: Dictionary, installed: Array[String], knows_distiller := false) -> bool:
@@ -211,7 +320,7 @@ static func can_craft(item_id: String, inventory: Dictionary, installed: Array[S
 		return false
 	if item_id in installed:
 		return false
-	if not RECIPES.has(item_id) or (item_id in UNIQUE_CRAFTS and int(inventory.get(item_id, 0)) > 0):
+	if not RECIPES.has(item_id) or (kind(item_id) in UNIQUE_CRAFTS and int(inventory.get(item_id, 0)) > 0):
 		return false
 	for ingredient: String in RECIPES[item_id]:
 		if int(inventory.get(ingredient, 0)) < int(RECIPES[item_id][ingredient]):

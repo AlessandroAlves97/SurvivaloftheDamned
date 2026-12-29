@@ -3,7 +3,7 @@ extends PanelContainer
 const Bindings := preload("res://scripts/player/control_bindings.gd")
 const Catalog := preload("res://scripts/items/item_catalog.gd")
 const ItemSlot := preload("res://scripts/ui/item_slot.gd")
-const MIN_BAG_SLOTS: int = 12
+const MIN_BAG_SLOTS: int = 50
 
 signal hotbar_slot_pressed(index: int)
 signal item_dropped(item_id: String, source_slot: int, destination_slot: int)
@@ -70,7 +70,7 @@ func show_crafted_feedback() -> void:
 	_craft_feedback.text = "Item criado."
 
 
-func refresh(inventory: Dictionary, hotbar: Array[String], active_index: int, installed: Array[String], knows_distiller := false) -> void:
+func refresh(inventory: Dictionary, hotbar: Array[String], active_index: int, installed: Array[String], knows_distiller := false, wear = null) -> void:
 	if _selected_item in hotbar or int(inventory.get(_selected_item, 0)) <= 0:
 		_selected_item = ""
 
@@ -81,6 +81,7 @@ func refresh(inventory: Dictionary, hotbar: Array[String], active_index: int, in
 			continue
 		var slot := _bag_slots[bag_index]
 		slot.set_item(item_id, str(count))
+		slot.show_durability(wear)
 		slot.set_highlighted(item_id == _selected_item)
 		if Catalog.FRUITS.has(item_id) or Catalog.SEAFOOD.has(item_id):
 			slot.tooltip_text += "\nClique direito para comer."
@@ -94,6 +95,7 @@ func refresh(inventory: Dictionary, hotbar: Array[String], active_index: int, in
 		var item_id: String = hotbar[index]
 		var count: int = int(inventory.get(item_id, 0))
 		_hotbar_slots[index].set_item(item_id, str(count) if count > 0 else "", _hotkeys[index])
+		_hotbar_slots[index].show_durability(wear)
 		_hotbar_slots[index].set_highlighted(index == active_index)
 
 	for item_id: String in Catalog.RECIPES:
@@ -110,9 +112,18 @@ func refresh(inventory: Dictionary, hotbar: Array[String], active_index: int, in
 			slot.set_item(ingredient, "%d/%d" % [count, cost], "", count >= cost)
 
 
+func update_condition(id: String, count: int, wear) -> void:
+	# A successful swing changes one bar, not every recipe and slot.
+	for slot in _hotbar_slots:
+		if slot.item_id == id:
+			slot.set_item(id, str(count), _hotkeys[slot.hotbar_index])
+			slot.show_durability(wear)
+			break
+
+
 func _build_bag() -> void:
 	for index in range(maxi(MIN_BAG_SLOTS, Catalog.ITEMS.size())):
-		var slot := _new_slot(_inventory_grid, Vector2(72, 68))
+		var slot := _new_slot(_inventory_grid, Vector2(59, 57))
 		slot.name = "BagSlot%d" % (index + 1)
 		slot.draggable = true
 		slot.drop_target = true
@@ -157,6 +168,7 @@ func _build_recipes() -> void:
 		if item_id == "distiller":
 			_distiller_slot = product
 		product.set_item(item_id)
+		product.show_durability()
 		product.set_highlighted(true)
 
 		var craft_button := Button.new()

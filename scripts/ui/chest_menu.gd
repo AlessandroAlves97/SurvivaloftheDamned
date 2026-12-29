@@ -15,8 +15,8 @@ var _storage_session: int = 0
 
 @onready var _title: Label = $Margin/VBox/Title
 @onready var _capacity: Label = $Margin/VBox/Columns/Storage/Capacity
-@onready var _bag_grid: GridContainer = $Margin/VBox/Columns/Bag/Slots
-@onready var _chest_grid: GridContainer = $Margin/VBox/Columns/Storage/Slots
+@onready var _bag_grid: GridContainer = $Margin/VBox/Columns/Bag/Scroll/Slots
+@onready var _chest_grid: GridContainer = $Margin/VBox/Columns/Storage/Scroll/Slots
 @onready var _deposit_one: Button = $Margin/VBox/Columns/Bag/Actions/DepositOne
 @onready var _deposit_stack: Button = $Margin/VBox/Columns/Bag/Actions/DepositStack
 @onready var _withdraw_one: Button = $Margin/VBox/Columns/Storage/Actions/WithdrawOne
@@ -38,6 +38,8 @@ func _ready() -> void:
 
 
 func open(title: String) -> void:
+	_bag_grid.get_parent().scroll_vertical = 0
+	_chest_grid.get_parent().scroll_vertical = 0
 	_title.text = title
 	_bag_selection = ""
 	_chest_selection = ""
@@ -47,15 +49,15 @@ func open(title: String) -> void:
 	show()
 
 
-func refresh(inventory: Dictionary, stored: Dictionary, used: int, limit: int) -> void:
+func refresh(inventory: Dictionary, stored: Dictionary, used: int, limit: int, bag_wear = null, chest_wear = null) -> void:
 	_capacity.text = "Baú   %d / %d itens" % [used, limit]
 	_has_space = used < limit
 	if int(inventory.get(_bag_selection, 0)) == 0:
 		_bag_selection = ""
 	if int(stored.get(_chest_selection, 0)) == 0:
 		_chest_selection = ""
-	_fill_slots(_bag_slots, inventory, _bag_selection)
-	_fill_slots(_chest_slots, stored, _chest_selection)
+	_fill_slots(_bag_slots, inventory, _bag_selection, bag_wear)
+	_fill_slots(_chest_slots, stored, _chest_selection, chest_wear)
 	_update_actions()
 
 
@@ -90,13 +92,14 @@ func _drop_stack(position: Vector2, data: Variant, in_bag: bool) -> void:
 		transfer_requested.emit(data.item_id, not in_bag, true)
 
 
-func _fill_slots(slots: Array[ItemSlot], quantities: Dictionary, selection: String) -> void:
+func _fill_slots(slots: Array[ItemSlot], quantities: Dictionary, selection: String, wear) -> void:
 	var index: int = 0
 	for item_id: String in Catalog.ITEMS:
 		var quantity: int = int(quantities.get(item_id, 0))
 		if quantity <= 0:
 			continue
 		slots[index].set_item(item_id, str(quantity))
+		slots[index].show_durability(wear)
 		slots[index].set_highlighted(item_id == selection)
 		index += 1
 	for empty_index in range(index, slots.size()):

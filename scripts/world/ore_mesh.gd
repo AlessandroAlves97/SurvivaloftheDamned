@@ -3,6 +3,7 @@ extends RefCounted
 const ROCK := preload("res://shaders/ore.gdshader")
 # Weathered seam, fresh fracture.
 const COLORS := {
+	"coal": ["141217", "404453"],
 	"stone": ["786f5e", "8a9091"],
 	"copper": ["399976", "bb693c"],
 	"tin": ["8e5e34", "d0c4a6"],

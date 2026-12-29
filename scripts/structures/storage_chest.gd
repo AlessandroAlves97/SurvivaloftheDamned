@@ -1,5 +1,7 @@
 extends StaticBody3D
 
+const Catalog := preload("res://scripts/items/item_catalog.gd")
+var wear := preload("res://scripts/items/tool_wear.gd").new()
 const HarvestDebris := preload("res://scripts/effects/harvest_debris.gd")
 const STARTER_AXE_HITS := 8
 const CHEST_AXE_HITS := 12
@@ -58,6 +60,7 @@ func withdraw(item_id: String, amount: int) -> int:
 		_contents.erase(item_id)
 	else:
 		_contents[item_id] = available - taken
+	wear.remove(item_id, taken)
 	return taken
 
 
@@ -67,7 +70,7 @@ func interact(player: Node) -> void:
 
 
 func can_take_tool_hit(tool: String) -> bool:
-	return tool == "axe" and _axe_hits_left > 0
+	return Catalog.kind(tool) == "axe" and _axe_hits_left > 0
 
 
 func get_tool_prompt() -> String:
@@ -77,7 +80,7 @@ func get_tool_prompt() -> String:
 func take_tool_hit(tool: String, player: Node, impact_point: Vector3) -> void:
 	if not can_take_tool_hit(tool):
 		return
-	_axe_hits_left -= 1
+	_axe_hits_left = maxi(0, _axe_hits_left - Catalog.power(tool))
 	var final_blow: bool = _axe_hits_left == 0
 	HarvestDebris.scatter(get_parent(), HarvestDebris.wood_chip, impact_point,
 		9 if final_blow else 3, 0.26 if final_blow else 0.12, hash([name, _axe_hits_left]))
@@ -88,16 +91,19 @@ func take_tool_hit(tool: String, player: Node, impact_point: Vector3) -> void:
 	var feedback := "%s quebrado." % get_display_name()
 	if not recovered.is_empty():
 		feedback += " Itens recuperados no inventário."
+	for id: String in wear.stacks:
+		player.wear.append(id, player.inventory.get(id, 0), wear.stacks[id])
 	player.receive_resources(recovered, feedback)
 	queue_free()
 
 
 func snapshot() -> Dictionary:
-	return {"items": contents(), "hits": _axe_hits_left}
+	return {"items": contents(), "wear": wear.stacks.duplicate(true), "hits": _axe_hits_left}
 
 
 func restore(data: Dictionary) -> void:
 	_contents.clear()
 	for item: String in data.items:
 		store(item, int(data.items[item]))
+	wear.restore(data.get("wear"), _contents)
 	_axe_hits_left = int(data.hits)

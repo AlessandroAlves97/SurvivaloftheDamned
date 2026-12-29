@@ -29,7 +29,10 @@ func display(item: String, allowed: bool, width: float) -> void:
 		_item = item
 		var deck := item == "deck_tile"
 		_ghost.set_shader_parameter("deck", deck)
-		mesh = Deck.deck_mesh(width, 1) if deck else Art.mesh(MODELS[item])
+		if item == "furnace":
+			mesh = preload("res://scripts/structures/raft_furnace.gd").body_mesh()
+		else:
+			mesh = Deck.deck_mesh(width, 1) if deck else Art.mesh(MODELS[item])
 		_cover.visible = item == "chest"
 		_clasp.visible = item == "chest"
 	if _valid != allowed:
