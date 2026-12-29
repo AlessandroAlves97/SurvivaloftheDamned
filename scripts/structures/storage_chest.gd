@@ -2,6 +2,7 @@ extends StaticBody3D
 
 const Catalog := preload("res://scripts/items/item_catalog.gd")
 var wear := preload("res://scripts/items/tool_wear.gd").new()
+var packed := preload("res://scripts/items/packed_furniture.gd").new()
 const HarvestDebris := preload("res://scripts/effects/harvest_debris.gd")
 const STARTER_AXE_HITS := 8
 const CHEST_AXE_HITS := 12
@@ -61,6 +62,7 @@ func withdraw(item_id: String, amount: int) -> int:
 	else:
 		_contents[item_id] = available - taken
 	wear.remove(item_id, taken)
+	packed.remove(item_id, taken)
 	return taken
 
 
@@ -93,12 +95,13 @@ func take_tool_hit(tool: String, player: Node, impact_point: Vector3) -> void:
 		feedback += " Itens recuperados no inventário."
 	for id: String in wear.stacks:
 		player.wear.append(id, player.inventory.get(id, 0), wear.stacks[id])
+	packed.recover_into(player.packed)
 	player.receive_resources(recovered, feedback)
 	queue_free()
 
 
 func snapshot() -> Dictionary:
-	return {"items": contents(), "wear": wear.stacks.duplicate(true), "hits": _axe_hits_left}
+	return {"items": contents(), "wear": wear.stacks.duplicate(true), "hits": _axe_hits_left, "packed": packed.stacks.duplicate(true)}
 
 
 func restore(data: Dictionary) -> void:
@@ -106,4 +109,5 @@ func restore(data: Dictionary) -> void:
 	for item: String in data.items:
 		store(item, int(data.items[item]))
 	wear.restore(data.get("wear"), _contents)
-	_axe_hits_left = int(data.hits)
+	packed.stacks = data.get("packed", {}).duplicate(true)
+	_axe_hits_left = int(data.get("hits", _axe_hits_left))

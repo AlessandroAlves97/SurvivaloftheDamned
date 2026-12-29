@@ -278,6 +278,8 @@ func _overlaps_furniture(area: Rect2) -> bool:
 	if starter and area.intersects(_footprint(starter.position, Vector2(0.96, 0.68))):
 		return true
 	for structure: Node3D in placed_structures.get_children():
+		if structure.is_queued_for_deletion():
+			continue
 		var dimensions: Vector2 = structure.get_meta("footprint", Vector2(0.96, 0.68))
 		if area.intersects(_footprint(structure.position, dimensions)):
 			return true

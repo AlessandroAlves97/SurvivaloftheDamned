@@ -76,6 +76,7 @@ static func recover(parent: Node3D, player) -> void:
 		match item:
 			"chest":
 				cargo = node.contents()
+				node.packed.recover_into(player.packed)
 				for id: String in node.wear.stacks:
 					player.wear.append(id, player.inventory.get(id, 0)+recovered.get(id, 0), node.wear.stacks[id])
 			"campfire":

@@ -102,7 +102,7 @@ const ITEMS := {
 	},
 	"copper_hammer": {
 		"name": "Martelo de cobre",
-		"description": "Constrói e melhora estruturas em terra firme. Também serve para combate.",
+		"description": "Constrói e melhora estruturas em terra firme. Use [R] para recolher mobília da base ou da jangada.",
 		"icon": preload("res://assets/ui/items/copper_hammer.svg"),
 	},
 	"tin_ingot": {

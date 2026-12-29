@@ -2,7 +2,7 @@ extends RefCounted
 
 ## Saved games only contain data. The scene and every resource come from the project.
 const BuildRules := preload("res://scripts/structures/build_rules.gd")
-const VERSION := 6
+const VERSION := 7
 const Layout := preload("res://scripts/world/voyage_layout.gd")
 const MAX_BYTES := 32 * 1024 * 1024
 # A newer save is intact. Never roll it back to an unrelated older backup.
@@ -50,6 +50,21 @@ static func _read(path: String) -> Dictionary:
 		return {}
 	if not state.chests is Dictionary or not state.raft is Dictionary or not state.get("deposits", {}) is Dictionary:
 		return {}
+	if not _valid_packed(state.player.get("packed", {}), state.player.inventory):
+		return {}
+	for chest in state.chests.values():
+		if not chest is Dictionary or not _valid_packed(chest.get("packed", {}), chest.get("items", {}), true):
+			return {}
+	# Older deck chests predate hit points. Validate the new cargo separately.
+	if not state.raft.get("furniture", []) is Array:
+		return {}
+	for part in state.raft.get("furniture", []):
+		if not part is Dictionary:
+			return {}
+		if part.get("item") == "chest":
+			var chest = part.get("state")
+			if not chest is Dictionary or not _valid_packed(chest.get("packed", {}), chest.get("items"), true):
+				return {}
 	for record: Variant in state.get("deposits", {}).values():
 		if not record is Dictionary or not _number(record.get("left")) or record.left < 0 or record.left > 6:
 			return {}
@@ -94,31 +109,51 @@ static func _valid_furniture(records: Variant) -> bool:
 			return false
 		if record.pos[1] != 0 or maxf(absf(record.pos[0]), absf(record.pos[2])) >= BuildRules.WIDTH * 0.5:
 			return false
-		var state = record.get("state", {})
-		if not state is Dictionary:
+		if not _valid_fixture_state(record.get("item"), record.get("state", {})):
 			return false
-		match record.get("item"):
-			"bed":
-				continue
-			"chest":
-				if not state.get("items") is Dictionary or not _number(state.get("hits")):
-					return false
-				for count in state.items.values():
-					if not _number(count) or count < 1 or count != int(count):
-						return false
-			"campfire":
-				if not _number(state.get("burn")) or not _number(state.get("cook")) or not state.get("fuel") is bool:
-					return false
-				if not state.get("still") is bool or state.get("food") not in ["", "fish", "shark_meat", "salt_canteen"]:
-					return false
-				if state.food == "salt_canteen" and not state.still:
-					return false
-			"furnace":
-				if not _number(state.get("left")) or state.get("metal") not in ["", "copper", "tin", "iron", "titanium"]:
-					return false
-			_:
+	return true
+
+
+static func _valid_packed(packed: Variant, counts: Variant, in_chest := false) -> bool:
+	if not packed is Dictionary or not counts is Dictionary:
+		return false
+	for item in packed:
+		var states = packed[item]
+		var count = counts.get(item)
+		if item not in ["chest", "campfire", "furnace"] or not states is Array or states.is_empty():
+			return false
+		if not _number(count) or count != int(count) or states.size() > count:
+			return false
+		for state in states:
+			if not _valid_fixture_state(item, state, in_chest):
 				return false
 	return true
+
+
+static func _valid_fixture_state(item: Variant, state: Variant, in_chest := false) -> bool:
+	if not state is Dictionary:
+		return false
+	match item:
+		"bed":
+			return true
+		"chest":
+			if not state.get("items") is Dictionary or not _number(state.get("hits")):
+				return false
+			for count in state.items.values():
+				if not _number(count) or count < 1 or count != int(count):
+					return false
+			if in_chest and not state.items.is_empty():
+				return false
+			return _valid_packed(state.get("packed", {}), state.items, true)
+		"campfire":
+			if not _number(state.get("burn")) or not _number(state.get("cook")) or not state.get("fuel") is bool:
+				return false
+			if not state.get("still") is bool or state.get("food") not in ["", "fish", "shark_meat", "salt_canteen"]:
+				return false
+			return state.food != "salt_canteen" or state.still
+		"furnace":
+			return _number(state.get("left")) and state.get("metal") in ["", "copper", "tin", "iron", "titanium"]
+	return false
 
 
 static func read(path: String) -> Dictionary:

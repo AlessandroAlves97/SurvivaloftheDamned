@@ -32,7 +32,7 @@ static func capture(world) -> Dictionary:
 			"velocity": _xyz(player.velocity), "hp": player.health, "oxygen": player.oxygen,
 			"hunger": player.hunger, "thirst": player.thirst, "rain": player._rain_timer, "poison": player._poison_timer,
 			"shower": player.rain_left, "distiller": player.knows_distiller,
-			"wear": player.wear.stacks.duplicate(true),
+			"wear": player.wear.stacks.duplicate(true), "packed": player.packed.stacks.duplicate(true),
 			"inventory": player.inventory.duplicate(), "hotbar": player.hotbar.duplicate(), "slot": player.selected_hotbar_slot,
 			"crouch": player.stance.amount, "helm": player._at_helm, "sens": player.mouse_sensitivity, "fov": player.camera.fov,
 			"preset": player.pause_options_box.get_node("Graphics").selected
@@ -159,6 +159,7 @@ static func _restore_player(player, data: Dictionary) -> void:
 	for id: String in Catalog.ITEMS:
 		player.inventory[id] = maxi(0, int(data.inventory.get(id, 0)))
 	player.wear.restore(data.get("wear"), player.inventory)
+	player.packed.stacks = data.get("packed", {}).duplicate(true)
 	for i in player.hotbar.size():
 		var id: String = data.hotbar[i]
 		player.hotbar[i] = id if player.inventory.get(id, 0) > 0 else ""

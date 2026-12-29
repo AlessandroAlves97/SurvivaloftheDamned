@@ -9,7 +9,7 @@ const LABELS := {
 	"sprint": "Correr / nadar rápido", "move_forward": "Avançar", "move_backward": "Recuar",
 	"move_left": "Ir à esquerda", "move_right": "Ir à direita", "jump": "Pular / subir na água",
 	"crouch": "Agachar / mergulhar", "interact": "Interagir", "primary": "Ação principal / remar",
-	"secondary": "Ação secundária / ré", "eat_item": "Comer", "drink_water": "Beber / pescar",
+	"secondary": "Ação secundária / ré", "pickup_fixture": "Recolher mobília", "eat_item": "Comer", "drink_water": "Beber / pescar",
 	"check_watch": "Ver horas", "toggle_map": "Mapa", "toggle_inventory": "Inventário",
 }
 const SECTIONS := {"sprint": "MOVIMENTO", "interact": "AÇÕES", "hotbar_1": "BARRA RÁPIDA"}

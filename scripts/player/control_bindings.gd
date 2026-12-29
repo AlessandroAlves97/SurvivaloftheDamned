@@ -9,12 +9,14 @@ const DEFAULTS := {
 	"move_left": [KEY_A, KEY_LEFT], "move_right": [KEY_D, KEY_RIGHT],
 	"jump": [KEY_SPACE], "crouch": [KEY_CTRL, KEY_C],
 	"interact": [KEY_E], "primary": [-MOUSE_BUTTON_LEFT], "secondary": [-MOUSE_BUTTON_RIGHT],
-	"eat_item": [KEY_F], "drink_water": [KEY_G], "check_watch": [KEY_T],
+	"pickup_fixture": [KEY_R], "eat_item": [KEY_F], "drink_water": [KEY_G], "check_watch": [KEY_T],
 	"toggle_map": [KEY_M], "toggle_inventory": [KEY_TAB, KEY_I, KEY_B],
 	"hotbar_1": [KEY_1, KEY_KP_1], "hotbar_2": [KEY_2, KEY_KP_2],
 	"hotbar_3": [KEY_3, KEY_KP_3], "hotbar_4": [KEY_4, KEY_KP_4],
 	"hotbar_5": [KEY_5, KEY_KP_5], "hotbar_6": [KEY_6, KEY_KP_6],
 }
+# Wheel steps are discrete and contextual. Keep them out of held-key bindings.
+const WHEEL_ACTIONS := {"turn_fixture_right": MOUSE_BUTTON_WHEEL_UP, "turn_fixture_left": MOUSE_BUTTON_WHEEL_DOWN}
 const MOUSE_NAMES := {
 	-MOUSE_BUTTON_LEFT: "Clique Esq.", -MOUSE_BUTTON_RIGHT: "Clique Dir.",
 	-MOUSE_BUTTON_MIDDLE: "Meio", -MOUSE_BUTTON_XBUTTON1: "Mouse 4", -MOUSE_BUTTON_XBUTTON2: "Mouse 5",
@@ -70,10 +72,15 @@ func load_settings() -> void:
 
 
 func _valid_set(saved: Variant) -> bool:
-	if not saved is Dictionary or saved.size() != DEFAULTS.size():
+	if not saved is Dictionary:
+		return false
+	var legacy: bool = not saved.has("pickup_fixture")
+	if saved.size() != DEFAULTS.size() - int(legacy):
 		return false
 	var seen := {}
 	for action: String in DEFAULTS:
+		if legacy and action == "pickup_fixture":
+			continue
 		var row = saved.get(action)
 		if not row is Array or row.size() != DEFAULTS[action].size():
 			return false
@@ -81,7 +88,13 @@ func _valid_set(saved: Variant) -> bool:
 			if not code is int or not valid(code) or seen.has(code):
 				return false
 			seen[code] = true
-	return true
+	# Preserve old profiles, even when R is already in use.
+	if legacy:
+		for code: int in [KEY_R, KEY_H] + range(KEY_A, KEY_Z + 1) + range(KEY_0, KEY_9 + 1):
+			if not seen.has(code):
+				saved.pickup_fixture = [code]
+				break
+	return saved.has("pickup_fixture")
 
 
 func owner_of(code: int) -> String:
@@ -122,6 +135,12 @@ func _commit() -> Error:
 
 
 func _apply() -> void:
+	for action: String in WHEEL_ACTIONS:
+		if not InputMap.has_action(action):
+			InputMap.add_action(action)
+			var wheel := InputEventMouseButton.new()
+			wheel.button_index = WHEEL_ACTIONS[action]
+			InputMap.action_add_event(action, wheel)
 	for action: String in keys:
 		if not InputMap.has_action(action):
 			InputMap.add_action(action)
@@ -138,7 +157,7 @@ func _apply() -> void:
 				key.physical_keycode = code as Key
 				InputMap.action_add_event(action, key)
 	_hints = {
-		"E": label("interact"), "G": label("drink_water"), "F": label("eat_item"),
+		"E": label("interact"), "R": label("pickup_fixture"), "G": label("drink_water"), "F": label("eat_item"),
 		"T": label("check_watch"), "M": label("toggle_map"), "Tab": label("toggle_inventory"),
 		"A/D": label("move_left") + "/" + label("move_right"),
 		"Clique Esq.": label("primary"), "Clique Esquerdo": label("primary"), "Dir.": label("secondary"),

@@ -13,6 +13,8 @@ var _chest_slots: Array[ItemSlot] = []
 var _has_space: bool = false
 var _storage_session: int = 0
 
+@onready var _transfer_hint: Label = $Margin/VBox/TransferHint
+@onready var _default_hint := _transfer_hint.text
 @onready var _title: Label = $Margin/VBox/Title
 @onready var _capacity: Label = $Margin/VBox/Columns/Storage/Capacity
 @onready var _bag_grid: GridContainer = $Margin/VBox/Columns/Bag/Scroll/Slots
@@ -49,7 +51,12 @@ func open(title: String) -> void:
 	show()
 
 
+func show_transfer_hint(message: String) -> void:
+	_transfer_hint.text = message
+
+
 func refresh(inventory: Dictionary, stored: Dictionary, used: int, limit: int, bag_wear = null, chest_wear = null) -> void:
+	_transfer_hint.text = _default_hint
 	_capacity.text = "Baú   %d / %d itens" % [used, limit]
 	_has_space = used < limit
 	if int(inventory.get(_bag_selection, 0)) == 0:
