@@ -2,7 +2,8 @@ extends RefCounted
 
 ## Zero is the pre-seed map. Never change the random sequence for an existing
 ## generation without retaining its implementation for previously saved voyages.
-const GENERATION := 4
+const GENERATION := 5
+const Harbor := preload("res://scripts/world/harbor_site.gd")
 const CHUNK_SIZE := 64.0
 const CAVE_RANGES := [Vector2(24, 58), Vector2(74, 131), Vector2(143, 292)]
 const CAVE_DEPTHS := [Vector2(15.5, 22), Vector2(30, 46), Vector2(56, 78)]
@@ -18,6 +19,7 @@ var islands: Array[Vector4] = Relief.ISLANDS.duplicate()
 var sites := Waters.CENTERS.duplicate()
 var wreck := Vector2(-4, -51)
 var kelp_bank := Vector2(-49, -31)
+var harbors: Array[Harbor] = []
 var land_caves: Array[Dictionary] = []
 var land_by_tile: Dictionary[Vector2i, Array] = {}
 var caves: Array[Dictionary] = []
@@ -137,6 +139,42 @@ func _generate() -> void:
 			"yaw": rng.randf_range(-PI, PI), "seed": rng.randi(), "reach": 21.0}
 		land_caves.append(tunnel)
 		_index(tunnel, land_by_tile, 23.0)
+	if generation >= 5:
+		_plan_harbors()
+
+
+func _plan_harbors() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = world_seed ^ 873496
+	# The two largest islands have a central tunnel. Always leave one for a base.
+	if land_caves.size() >= 2:
+		var tunnel: Dictionary = land_caves[rng.randi_range(0, land_caves.size()-1)]
+		var i := int(tunnel.id)-1000
+		var direction: float = tunnel.yaw + (PI/2 if rng.randf() < 0.5 else -PI/2)
+		harbors.append(Harbor.new(i, islands[i], direction, rng.randf() < 0.5))
+	# A second port fits on a broad secondary island in some archipelagos.
+	for j in islands.size():
+		var shape := islands[j]
+		if shape.z >= 26 and shape.z < 35 and shape.w >= 22:
+			var heading := PI/2 if rng.randf() < 0.5 else -PI/2
+			harbors.append(Harbor.new(j, shape, heading, harbors.is_empty() or not harbors[0].mirrored))
+			break
+
+
+func reserved(point: Vector2) -> bool:
+	if in_entrance(point):
+		return true
+	for site in harbors:
+		if site.reserved(point):
+			return true
+	return false
+
+
+func village_island(point: Vector2) -> bool:
+	for site in harbors:
+		if site.protected_land(point):
+			return true
+	return false
 
 
 static func _index(cave: Dictionary, tiles: Dictionary, radius: float) -> void:

@@ -103,7 +103,7 @@ func _plan_coal(index: int, island: Vector4, occupied: PackedVector2Array, camps
 		if camp and point.distance_to(Vector2(camp.position.x,camp.position.z)) < 2.0:
 			continue
 		var y: float = _height_at.call(point.x,point.y)
-		if y < 0.48 or _geography.in_entrance(point):
+		if y < 0.48 or _geography.reserved(point):
 			continue
 		var key := Vector2i((point/_extent).floor())
 		if not _coal_by_tile.has(key):
@@ -207,7 +207,7 @@ func _scatter_grass(island: Vector4, patch_count: int, rng: RandomNumberGenerato
 
 func _add_prop(kind: Prop, point: Vector2, size: float, yaw: float, palm: bool = false, amount: int = 0) -> void:
 	var y: float = _height_at.call(point.x, point.y)
-	if y < 0.28 or _geography.in_entrance(point):
+	if y < 0.28 or _geography.reserved(point):
 		return
 	var key := Vector2i(floori(point.x / _extent), floori(point.y / _extent))
 	if not _layout.has(key):
@@ -498,7 +498,7 @@ func _relocate(entry: Dictionary, chunks: Dictionary) -> bool:
 
 
 func _clear(point: Vector3, radius: float, chunks: Dictionary, ignore_id := -1) -> bool:
-	if point.y < 0.28 or _geography.in_entrance(Vector2(point.x, point.z)):
+	if point.y < 0.28 or _geography.reserved(Vector2(point.x, point.z)):
 		return false
 	for axis: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
 		var p := Vector2(point.x, point.z) + axis * minf(0.68, radius)

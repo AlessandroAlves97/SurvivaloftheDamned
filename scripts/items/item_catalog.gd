@@ -9,7 +9,18 @@ const SEAFOOD := {
 const ROASTS := {"fish": "cooked_fish", "shark_meat": "cooked_shark_meat"}
 const CANTEENS := ["canteen", "empty_canteen", "salt_canteen"]
 const ORE_COLORS := {"coal": "25252a", "copper": "439c79", "tin": "957857", "iron": "b75739", "titanium": "666984"}
+const COIN_STACK := 999
 const ITEMS := {
+	"gold": {"name": "Ouro", "description": "Até 999 por pilha. Deposite no Banco para proteger as moedas. Clique direito no inventário para largar a pilha.",
+		"icon": preload("res://assets/ui/items/gold.svg")},
+	"tin_sword": {"name": "Espada de estanho", "description": "Sabre leve. Na fornalha, equipe uma barra de estanho. Requer 2 barras, madeira e carvão.",
+		"icon": preload("res://assets/ui/items/tin_sword.svg")},
+	"iron_sword": {"name": "Espada de ferro", "description": "Sabre de abordagem dos piratas. Mais resistente e afiado que o de estanho.",
+		"icon": preload("res://assets/ui/items/iron_sword.svg")},
+	"pistol": {"name": "Pistola", "description": "Pistola semiautomática dos saqueadores. Gasta um cartucho por disparo. Use acima da água.",
+		"icon": preload("res://assets/ui/items/pistol.svg")},
+	"ammo": {"name": "Cartuchos", "description": "Munição de pistola. Encontrada nos navios piratas.",
+		"icon": preload("res://assets/ui/items/ammo.svg")},
 	"wood": {
 		"name": "Madeira",
 		"description": "Madeira recolhida no mar ou cortada nas ilhas. Serve para fabricar ferramentas e estruturas.",
@@ -102,7 +113,7 @@ const ITEMS := {
 	},
 	"copper_hammer": {
 		"name": "Martelo de cobre",
-		"description": "Constrói e melhora estruturas em terra firme. Use [R] para recolher mobília da base ou da jangada.",
+		"description": "Use [Dir.] para construir ou consertar uma peça danificada. [Clique Esq.] desmonta estruturas e extensões. [R] recolhe mobília.",
 		"icon": preload("res://assets/ui/items/copper_hammer.svg"),
 	},
 	"tin_ingot": {
@@ -192,7 +203,7 @@ const ITEMS := {
 	},
 	"deck_tile": {
 		"name": "Módulo de convés",
-		"description": "Amplia a jangada em 2,1 m por peça. Equipe, mire na água junto à borda do convés e use [Clique Esq.] para encaixar.",
+		"description": "Equipe e use [Clique Esq.] na borda da jangada. Após 4 módulos, abra a aba Estaleiro para construir seu navio.",
 		"icon": preload("res://assets/ui/items/deck_tile.png"),
 	},
 	"bed": {
@@ -312,7 +323,7 @@ static func power(id: String) -> int:
 static func durability(id: String) -> int:
 	if kind(id) in ["axe", "pickaxe", "hammer"]:
 		return [60, 120, 180, 270, 420][grade(id)]
-	return {"dagger": 60, "spear": 45, "fishing_rod": 60, "paddle": 300}.get(id, 0)
+	return {"pistol": 160, "tin_sword": 85, "iron_sword": 240, "dagger": 60, "spear": 45, "fishing_rod": 60, "paddle": 300}.get(id, 0)
 
 
 static func can_craft(item_id: String, inventory: Dictionary, installed: Array[String], knows_distiller := false) -> bool:

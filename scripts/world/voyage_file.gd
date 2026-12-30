@@ -2,7 +2,10 @@ extends RefCounted
 
 ## Saved games only contain data. The scene and every resource come from the project.
 const BuildRules := preload("res://scripts/structures/build_rules.gd")
-const VERSION := 7
+const Market := preload("res://scripts/items/market.gd")
+const Items := preload("res://scripts/items/item_catalog.gd")
+const Plans := preload("res://scripts/structures/ship_plans.gd")
+const VERSION := 11
 const Layout := preload("res://scripts/world/voyage_layout.gd")
 const MAX_BYTES := 32 * 1024 * 1024
 # A newer save is intact. Never roll it back to an unrelated older backup.
@@ -50,6 +53,23 @@ static func _read(path: String) -> Dictionary:
 		return {}
 	if not state.chests is Dictionary or not state.raft is Dictionary or not state.get("deposits", {}) is Dictionary:
 		return {}
+	var gold = state.player.get("gold",0)
+	if not _number(gold) or gold < 0 or gold > Market.MAX_GOLD or gold != int(gold):
+		return {}
+	state.player.gold = int(gold)
+	var cash = state.player.inventory.get("gold",0)
+	if not _number(cash) or cash != int(cash) or cash < 0 or cash > Market.MAX_CASH:
+		return {}
+	if not state.player.get("berth","") is String or not _number(state.raft.get("port",-1)):
+		return {}
+	if not _load_tiles(state.raft.get("tiles"), state.version):
+		return {}
+	var tier = state.raft.get("tier",0)
+	if not _number(tier) or int(tier) != tier or tier < 0 or tier > Plans.LAST:
+		return {}
+	if tier > 0 and (not state.raft.tiles.is_empty() or state.raft.get("helm") != true or state.raft.get("mast") != true):
+		return {}
+	state.raft.tier = int(tier)
 	if not _valid_packed(state.player.get("packed", {}), state.player.inventory):
 		return {}
 	for chest in state.chests.values():
@@ -69,6 +89,11 @@ static func _read(path: String) -> Dictionary:
 		if not record is Dictionary or not _number(record.get("left")) or record.left < 0 or record.left > 6:
 			return {}
 		if (record.left == 0 or record.has("due")) and not _number(record.get("due")):
+			return {}
+	if not _valid_events(state.get("encounters",[])) or not state.get("loot",[]) is Array:
+		return {}
+	for bag in state.get("loot",[]):
+		if not bag is Dictionary or not _valid_vector(bag.get("pos")) or not bag.get("on_raft") is bool or not _valid_goods(bag.get("items")):
 			return {}
 	if not state.spears is Array or not _valid_vector(state.player.pos):
 		return {}
@@ -99,6 +124,75 @@ static func _number(value: Variant) -> bool:
 
 static func _valid_vector(value: Variant) -> bool:
 	return value is Array and value.size() == 3 and _number(value[0]) and _number(value[1]) and _number(value[2])
+
+
+# Validate in reconstruction order so a disconnected or duplicate tile
+# cannot silently disappear during loading. Earlier saves stored only x,z.
+static func _load_tiles(tiles: Variant, version: int) -> bool:
+	if not tiles is Array:
+		return false
+	var deck := {Vector2i.ZERO: true, Vector2i.RIGHT: true, Vector2i.DOWN: true, Vector2i.ONE: true}
+	for tile in tiles:
+		if not tile is Array:
+			return false
+		if version < 8 and tile.size() == 2:
+			tile.append(BuildRules.HEALTH[0])
+		if not _valid_vector(tile) or tile[2] <= 0 or tile[2] > BuildRules.HEALTH[0]:
+			return false
+		for axis in 2:
+			if absf(tile[axis]) > tiles.size() + 1 or tile[axis] != int(tile[axis]):
+				return false
+		var cell := Vector2i(tile[0], tile[1])
+		if deck.has(cell):
+			return false
+		for side: Vector2i in BuildRules.SIDES:
+			if deck.has(cell + side):
+				deck[cell] = true
+				break
+		if not deck.has(cell):
+			return false
+	return true
+
+
+static func _valid_goods(goods: Variant) -> bool:
+	if not goods is Dictionary:
+		return false
+	for id in goods:
+		var n = goods[id]
+		if not Items.ITEMS.has(id) or not _number(n) or int(n) != n or n <= 0 or n > Market.MAX_CASH:
+			return false
+	return true
+
+
+static func _valid_events(events: Variant) -> bool:
+	if not events is Array or events.size() > 4:
+		return false
+	for rec in events:
+		if not rec is Dictionary or not rec.get("ship") is bool or not _number(rec.get("wait")):
+			return false
+		if not _number(rec.get("round")) or not _number(rec.get("island")):
+			return false
+		if not rec.has("crew"):
+			continue
+		if not rec.crew is Array or rec.crew.size() > 3 or not rec.get("chests") is Array or rec.chests.size() > 3:
+			return false
+		if not _valid_vector([rec.get("x"),rec.get("y"),rec.get("z")]) or not _number(rec.get("angle")):
+			return false
+		for npc in rec.crew:
+			if not npc is Dictionary or not _valid_vector([npc.get("x"),npc.get("y"),npc.get("z")]):
+				return false
+			if npc.has("last") and not _valid_vector(npc.last):
+				return false
+			if not npc.get("gun") is bool or not npc.get("prize") is bool or not _number(npc.get("hp")):
+				return false
+			if not _supported(npc.get("coins"),9) or not _number(npc.get("look")) or npc.look < 0 or npc.look >= 100:
+				return false
+			if not _number(npc.get("style")) or npc.style < 0 or npc.style > 2 or int(npc.style) != npc.style:
+				return false
+		for chest in rec.chests:
+			if not chest is Dictionary or not _valid_goods(chest.get("items")):
+				return false
+	return true
 
 
 static func _valid_furniture(records: Variant) -> bool:
@@ -152,7 +246,7 @@ static func _valid_fixture_state(item: Variant, state: Variant, in_chest := fals
 				return false
 			return state.food != "salt_canteen" or state.still
 		"furnace":
-			return _number(state.get("left")) and state.get("metal") in ["", "copper", "tin", "iron", "titanium"]
+			return _number(state.get("left")) and state.get("metal") in ["", "copper", "tin", "iron", "titanium", "tin_sword"]
 	return false
 
 

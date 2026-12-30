@@ -159,6 +159,7 @@ func _apply() -> void:
 	_hints = {
 		"E": label("interact"), "R": label("pickup_fixture"), "G": label("drink_water"), "F": label("eat_item"),
 		"T": label("check_watch"), "M": label("toggle_map"), "Tab": label("toggle_inventory"),
+		"W": label("move_forward"), "S": label("move_backward"),
 		"A/D": label("move_left") + "/" + label("move_right"),
 		"Clique Esq.": label("primary"), "Clique Esquerdo": label("primary"), "Dir.": label("secondary"),
 		"Clique Esq. / F": label("primary") + " / " + label("eat_item"),

@@ -17,7 +17,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if not _ocean:
 		return
-	var next_position: Vector3 = global_position + drift_velocity * delta
+	var next_position := _ocean.outside_hull(global_position + drift_velocity * delta,.9)
 	if not is_instance_valid(_seafloor) or float(_seafloor.call("get_seafloor_height", next_position.x, next_position.z)) < _ocean.global_position.y - 0.15:
 		global_position.x = next_position.x
 		global_position.z = next_position.z

@@ -16,7 +16,7 @@ static func place(camps: Node3D, index: int, island: Vector4, occupied: PackedVe
 		var angle := (i % 24) * TAU / 24.0
 		var point := center - center.normalized().rotated(angle) * radii * (0.80 - floorf(i / 24.0) * 0.12)
 		var y: float = height_at.call(point.x, point.y)
-		if y < 0.48 or geography.in_entrance(point):
+		if y < 0.48 or geography.reserved(point):
 			continue
 		var gap := 3.4
 		for other in occupied:

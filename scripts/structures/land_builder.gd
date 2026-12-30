@@ -128,6 +128,8 @@ func _resolve() -> String:
 	var eye := camera.global_position
 	var ray := PhysicsRayQueryParameters3D.create(eye, eye-camera.global_basis.z*REACH,3,[_player.get_rid()])
 	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	if _geography and not hit.is_empty() and _geography.village_island(Vector2(hit.position.x,hit.position.z)):
+		return "Ilha da vila · Construção de bases proibida"
 	var piece := hit.get("collider") as Piece
 	if mode == "upgrade":
 		if not piece or eye.distance_to(hit.position) > 4.5:
@@ -221,6 +223,8 @@ func _floor_site(aim: Vector3, piece: Piece) -> String:
 	for x in [-1.56,0.0,1.56]:
 		for z in [-1.56,0.0,1.56]:
 			var sample := ghost.position+Vector3(x,0,z)
+			if _geography and _geography.village_island(Vector2(sample.x,sample.z)):
+				return "Ilha da vila · Construção de bases proibida"
 			if _geography and _geography.in_entrance(Vector2(sample.x,sample.z)):
 				return "Mantenha a entrada da caverna livre"
 			ray.from = sample + Vector3.UP*1.35
@@ -371,7 +375,17 @@ func _update_steps(point: Vector2i) -> void:
 	door.set_approach(int(inside)-int(outside))
 
 
-func _remove(piece: Piece) -> void:
+func dismantle(piece: Piece) -> Dictionary:
+	var salvage := {}
+	_remove(piece, salvage)
+	return salvage
+
+
+func _remove(piece: Piece, salvage: Variant = null) -> void:
+	if piece.is_queued_for_deletion():
+		return
+	if salvage != null:
+		Rules.add_salvage(salvage, piece.kind, piece.tier)
 	var height: float = [0.05, Rules.HEIGHT*0.55, Rules.HEIGHT+0.4][Rules.layer(piece.kind)]
 	var impact := piece.global_position + Vector3.UP*height
 	Debris.scatter(self, Art.mesh("fragment",piece.tier), impact, 9, 0.31, hash(piece.point))
@@ -379,14 +393,17 @@ func _remove(piece: Piece) -> void:
 	piece.collision_layer = 0
 	piece.queue_free()
 	if piece.kind == "floor":
-		Furniture.recover(piece, _player)
+		if salvage == null:
+			Furniture.recover(piece, _player)
+		else:
+			Furniture.pack_supported(piece, _player)
 		var roof: Piece = pieces.get(Rules.key(piece.point,2))
 		if roof:
-			_remove(roof)
+			_remove(roof, salvage)
 		for dir: Vector2i in Rules.SIDES:
 			var wall: Piece = pieces.get(Rules.key(piece.point+dir*Rules.HALF,1))
 			if wall and not pieces.has(Rules.key(piece.point+dir*Rules.SPAN,0)):
-				_remove(wall)
+				_remove(wall, salvage)
 			elif wall:
 				_update_steps(wall.point)
 	elif Rules.layer(piece.kind) == 1:
@@ -394,7 +411,7 @@ func _remove(piece: Piece) -> void:
 			var center: Vector2i = piece.point + Rules.SIDES[piece.side]*Rules.HALF*facing
 			var roof: Piece = pieces.get(Rules.key(center,2))
 			if roof and not _has_wall(center):
-				_remove(roof)
+				_remove(roof, salvage)
 
 
 func snapshot() -> Array:

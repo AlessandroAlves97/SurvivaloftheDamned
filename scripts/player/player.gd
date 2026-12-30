@@ -1,5 +1,6 @@
 extends CharacterBody3D
 
+const HammerWork := preload("res://scripts/structures/hammer_work.gd")
 const LandBuilder := preload("res://scripts/structures/land_builder.gd")
 const BasePiece := preload("res://scripts/structures/base_piece.gd")
 const ControlBindings := preload("res://scripts/player/control_bindings.gd")
@@ -30,7 +31,15 @@ const LineFishing := preload("res://scripts/player/line_fishing.gd")
 const Catalog := preload("res://scripts/items/item_catalog.gd")
 const SeaChart := preload("res://scripts/ui/sea_chart.gd")
 const InventoryMenu := preload("res://scripts/ui/inventory_menu.gd")
+const Bank := preload("res://scripts/structures/village_bank.gd")
+const Loot := preload("res://scripts/items/loot_bag.gd")
+const Merchant := preload("res://scripts/structures/village_merchant.gd")
+const Market := preload("res://scripts/items/market.gd")
+const TradeMenu := preload("res://scripts/ui/trade_menu.gd")
 const ChestMenu := preload("res://scripts/ui/chest_menu.gd")
+const VillageBed := preload("res://scripts/structures/village_bed.gd")
+const VillagePier := preload("res://scripts/structures/village_pier.gd")
+const HelmCamera := preload("res://scripts/player/helm_camera.gd")
 const ShipwreckRaft := preload("res://scripts/structures/shipwreck_raft.gd")
 const RaftMast := preload("res://scripts/structures/raft_mast.gd")
 const PaddleMotion := preload("res://scripts/player/paddle_motion.gd")
@@ -54,7 +63,11 @@ const TOOL_REACH := 3.1
 const CONTAINER_REACH := 2.25
 # Total duration, end of the windup, and moment of contact, in seconds.
 const TOOL_SWINGS: Dictionary[String, Vector3] = {"hammer": Vector3(0.57, 0.17, 0.29), "axe": Vector3(0.57, 0.17, 0.29), "pickaxe": Vector3(0.70, 0.22, 0.35)}
+const Arms := preload("res://scripts/items/raider_arms.gd")
 const WEAPON_SWINGS: Dictionary[String, Vector3] = {
+	"pistol": Vector3(.43,.002,.023),
+	"tin_sword": Vector3(.68,.18,.33),
+	"iron_sword": Vector3(.63,.17,.31),
 	"dagger": Vector3(0.46, 0.11, 0.21), "spear": Vector3(0.62, 0.20, 0.31), "spear_throw": Vector3(0.72, 0.25, 0.37),
 }
 const PLACEABLE_SIZES := Furniture.SIZES
@@ -116,6 +129,9 @@ var thirst: float = 100.0
 @export var sea_water_thirst_penalty: float = 5.0
 
 ## Sistema de Inventário e HotBar (Slots 0 a 5 -> Teclas 1 a 6)
+var gold := 0
+var trade_menu := TradeMenu.new()
+var _trade_view: Camera3D
 var inventory: Dictionary = {}
 var wear := preload("res://scripts/items/tool_wear.gd").new()
 var packed := preload("res://scripts/items/packed_furniture.gd").new()
@@ -170,6 +186,7 @@ var _cooked_fish_material := FishModels.cooking_skin(1.0)
 var is_swimming: bool = false
 var is_head_underwater: bool = false
 var is_boarding: bool = false
+var home_berth := ""
 var is_dead: bool = false
 var last_death_reason: String = ""
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
@@ -179,8 +196,30 @@ var rain_left := 0.0
 var knows_distiller := false
 var _rain := preload("res://scripts/effects/rain_shower.gd").new()
 var _building_swing := false
+var _hammer := HammerWork.new()
 @onready var building := get_node_or_null("../Bases") as LandBuilder
-var _at_helm: bool = false
+var _helm_view: HelmCamera
+var _helm_zoom := 1.0
+var _at_helm := false:
+	set(active):
+		if _at_helm == active:
+			return
+		_at_helm = active
+		# Both boarding and voyage restore enter through this setter.
+		if active and raft.helm.installed:
+			paddle_holder.stow()
+			first_person_rig.hide()
+			_helm_view = HelmCamera.new()
+			_helm_view.board(raft, self, _helm_zoom)
+		elif not active and _helm_view:
+			_helm_zoom = _helm_view.distance_scale
+			camera.make_current()
+			first_person_rig.show()
+			_helm_view.hide()
+			_helm_view.queue_free()
+			_helm_view = null
+
+var _boarding_support: Node3D
 var _boarding_route := PackedVector3Array()
 var _boarding_start: Vector3
 var _boarding_progress: float = 0.0
@@ -251,6 +290,11 @@ func _ready() -> void:
 	building.setup(self)
 	add_child(_rain)
 	$HUD.add_child(_enemy_bar)
+	trade_menu.name = "TradeMenu"
+	$HUD.add_child(trade_menu)
+	trade_menu.close_requested.connect(_close_all_submenus)
+	trade_menu.trade_requested.connect(_trade)
+	trade_menu.visibility_changed.connect(_update_hud)
 	$HUD.move_child(_enemy_bar, $HUD/HotBarPanel.get_index())
 	add_to_group("player")
 	for item: String in Catalog.ITEMS:
@@ -271,6 +315,7 @@ func _ready() -> void:
 	controls.changed.connect(_on_controls_changed)
 	_build_held_fish_model()
 	_build_survival_view_items()
+	inventory_menu.drop_coins.connect(_drop_coins)
 	inventory_menu.setup_hotbar(hotbar_slots_container, HOTBAR_SIZE)
 	_connect_ui_signals()
 	_on_controls_changed()
@@ -290,10 +335,13 @@ func _build_held_fish_model() -> void:
 
 
 func _build_survival_view_items() -> void:
-	for item: String in SurvivalCombat.MELEE:
-		var model: Node3D = SurvivalMeshes.weapon(item)
+	for item: String in SurvivalCombat.MELEE.keys() + ["pistol"]:
+		var model: Node3D = SurvivalMeshes.weapon(item) if item in ["dagger","spear"] else Arms.make(item)
 		model.name = item.capitalize()
-		if item == "dagger":
+		if item in ["tin_sword","iron_sword","pistol"]:
+			model.position = Vector3(0,-.018,-.06)
+			model.rotation_degrees = Vector3(-29,-24,8)
+		elif item == "dagger":
 			# The GLB points along -Z. The hand rig wraps around the grip's +Y axis.
 			model.get_child(0).rotation_degrees = Vector3(90, 0, 0)
 			model.position = Vector3(0, -0.023, -0.059)
@@ -354,6 +402,7 @@ func _connect_ui_signals() -> void:
 
 	inventory_menu.hotbar_slot_pressed.connect(_on_hotbar_slot_pressed)
 	inventory_menu.item_dropped.connect(_on_item_dropped)
+	inventory_menu.shipyard.player = self
 	inventory_menu.craft_requested.connect(_craft_item)
 	inventory_menu.consume_requested.connect(_consume_inventory_item)
 	inventory_menu.close_requested.connect(_close_all_submenus)
@@ -414,6 +463,11 @@ func _input(event: InputEvent) -> void:
 
 	# O Tab precisa chegar aqui antes da navegação de foco dos botões.
 	if get_tree().paused or is_dead or is_boarding or not _meal.item.is_empty() or not event.is_pressed():
+		return
+	if trade_menu.visible:
+		if event.is_action_pressed("ui_cancel") or (not event is InputEventMouseButton and event.is_action_pressed("toggle_inventory")):
+			get_viewport().set_input_as_handled()
+			_close_all_submenus()
 		return
 	if building.menu.visible:
 		if event.is_action_pressed("ui_cancel") or (event.is_action_pressed("secondary") and not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT)):
@@ -492,9 +546,16 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if _is_any_menu_open() or is_boarding:
 		return
-	if _at_helm and not event is InputEventMouseMotion:
+	if _at_helm:
 		if event.is_action_pressed("interact"):
 			_leave_helm()
+		elif _helm_view and _helm_view.eye.current:
+			if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+				_helm_view.orbit(event.screen_relative, mouse_sensitivity)
+			elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+				var steps: float = event.factor if event.factor > 0.0 else 1.0
+				_helm_view.zoom(-steps if event.button_index == MOUSE_BUTTON_WHEEL_UP else steps)
+				get_viewport().set_input_as_handled()
 		return
 	if (_igniting_fire or not _meal.item.is_empty()) and not event is InputEventMouseMotion:
 		return
@@ -524,11 +585,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				_current_interactable.interact(self)
 			return
 		if raft and raft.helm.installed and _current_interactable == raft.helm and _can_use_helm():
-			_at_helm = true
 			velocity = Vector3.ZERO
 			global_position = raft.helm.to_global(raft.helm.PILOT_OFFSET)
 			global_rotation.y = raft.global_rotation.y
 			head.rotation.x = -0.31
+			_at_helm = true
+			_update_hud()
 		elif _current_interactable.has_method("interact"):
 			_current_interactable.interact(self)
 
@@ -563,7 +625,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	elif event.is_action_pressed("primary"):
 		var eq: String = _get_equipped_item()
-		if eq == "copper_hammer" and not building.mode.is_empty():
+		if eq == LandBuilder.HAMMER and not building.mode.is_empty():
 			building.pending = true
 		elif PLACEABLE_SIZES.has(eq):
 			_try_place_equipped_item(eq)
@@ -578,8 +640,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif eq.is_empty():
 			_start_swing("punch")
 	elif event.is_action_pressed("secondary"):
-		if _get_equipped_item() == "copper_hammer":
-			building.open()
+		if _get_equipped_item() == LandBuilder.HAMMER:
+			if building.mode.is_empty():
+				_start_swing(LandBuilder.HAMMER, false, true)
+			else:
+				building.open()
 		elif _get_equipped_item() == "spear":
 			_start_swing("spear_throw")
 		else:
@@ -605,9 +670,26 @@ func _process(delta: float) -> void:
 	if is_dead:
 		return
 
+	if trade_menu.visible:
+		if not is_instance_valid(trade_menu.merchant) or not trade_menu.merchant.reachable(self):
+			_close_all_submenus()
+		else:
+			return
 	$HUD/HotBarPanel.modulate.a = 1.0 - smoothstep(0.05, 0.6, _meal.lift())
 	_update_placement_preview()
 	_update_interaction_target()
+	if _helm_view:
+		# The wristwatch and equipped compass remain readable while holding T.
+		var inspect := Input.is_action_pressed("check_watch") and not _is_any_menu_open()
+		if inspect == _helm_view.eye.current:
+			first_person_rig.visible = inspect
+			_helm_view.pilot.visible = not inspect
+			if inspect:
+				camera.make_current()
+			else:
+				_helm_view.eye.make_current()
+		if not inspect:
+			return
 	_animate_first_person_hands(delta)
 
 
@@ -660,6 +742,8 @@ func _physics_process(delta: float) -> void:
 	# Floor contact is available only after the first slide in a loaded voyage.
 	if _at_helm and not _can_use_helm():
 		_leave_helm()
+	if _helm_view and not _is_any_menu_open():
+		_helm_view.follow(delta, raft.linear_velocity_xz.length_squared() > .25)
 	_process_raft_controls(equipped, delta)
 	if not input_dir.is_zero_approx() and _meal.item.is_empty():
 		_try_auto_board(input_dir)
@@ -667,8 +751,9 @@ func _physics_process(delta: float) -> void:
 
 
 func _update_water_state() -> void:
-	is_swimming = global_position.y + 0.9 < water_level
-	is_head_underwater = camera.global_position.y < water_level
+	var dry := raft != null and raft.in_hold(self)
+	is_swimming = not dry and global_position.y + 0.9 < water_level
+	is_head_underwater = not dry and camera.global_position.y < water_level
 	bubbles.set_submerged(is_head_underwater)
 	underwater_overlay.visible = is_head_underwater
 
@@ -720,12 +805,20 @@ func _process_swimming(delta: float, input_dir: Vector2, can_control: bool) -> v
 
 
 func _process_raft_controls(equipped: String, delta: float) -> void:
-	if not raft or _is_any_menu_open() or Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED:
+	if not raft or raft.moored_at or _is_any_menu_open() or Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED:
 		paddle_holder.advance_stroke(Vector3.ZERO, 0.0, 0.0, delta)
 		return
 
 	if _at_helm:
 		paddle_holder.advance_stroke(Vector3.ZERO, 0.0, 0.0, delta)
+		if raft.tier:
+			if Input.is_action_just_pressed("move_forward") and not raft.mast.sail_raised:
+				raft.mast.toggle_sail()
+			if Input.is_action_pressed("move_backward"):
+				if raft.mast.sail_raised:
+					raft.mast.toggle_sail()
+				else:
+					raft.linear_velocity_xz = raft.linear_velocity_xz.lerp(raft.global_basis.z*2.4, 1-exp(-2.8*delta))
 		raft.steer_helm(Input.get_axis("move_left", "move_right"), delta)
 		return
 
@@ -749,22 +842,29 @@ func _try_auto_board(input_dir: Vector2) -> void:
 	if not raft or camera.global_position.y < water_level - 0.60:
 		return
 	var view_heading: Vector3 = (-camera.global_basis.z).slide(Vector3.UP).normalized()
+	_boarding_support = raft
 	var route := raft.get_boarding_route(global_position, view_heading, water_level)
+	if route.is_empty() and global_position.y < water_level+.1:
+		for ship in get_tree().get_nodes_in_group("pirate_ship"):
+			route = ship.get_boarding_route(global_position,view_heading)
+			if not route.is_empty():
+				_boarding_support = ship
+				break
 	if route.is_empty():
 		return
-	var inward: Vector3 = (raft.global_basis * (route[2] - route[0])).slide(Vector3.UP).normalized()
+	var inward: Vector3 = (_boarding_support.global_basis * (route[2] - route[0])).slide(Vector3.UP).normalized()
 	var approach: Vector3 = (camera.global_basis * Vector3(input_dir.x, 0.0, input_dir.y)).slide(Vector3.UP)
 	if approach.dot(inward) <= 0.25:
 		return
 
-	var raised_world: Vector3 = raft.to_global(route[1])
-	var landing_world: Vector3 = raft.to_global(route[2])
+	var raised_world: Vector3 = _boarding_support.to_global(route[1])
+	var landing_world: Vector3 = _boarding_support.to_global(route[2])
 	var lifted := Transform3D(global_basis, raised_world)
 	if test_move(global_transform, raised_world - global_position) or test_move(lifted, landing_world - raised_world):
 		return
 
 	_boarding_route = route
-	_boarding_start = raft.to_local(global_position)
+	_boarding_start = _boarding_support.to_local(global_position)
 	_boarding_progress = 0.0
 	is_boarding = true
 	_fishing.cancel()
@@ -773,17 +873,18 @@ func _try_auto_board(input_dir: Vector2) -> void:
 
 
 func _move_through_boarding(delta: float) -> void:
-	var inward: Vector3 = raft.global_basis * (_boarding_route[2] - _boarding_route[0]).slide(Vector3.UP).normalized()
+	var inward: Vector3 = _boarding_support.global_basis * (_boarding_route[2] - _boarding_route[0]).slide(Vector3.UP).normalized()
 	rotation.y = atan2(-inward.x, -inward.z)
 	head.rotation.x = lerp_angle(head.rotation.x, -0.48, 1.0 - exp(-8.0 * delta))
-	_boarding_progress = minf(1.0, _boarding_progress + delta / BOARDING_SECONDS)
+	var duration := BOARDING_SECONDS * (1.65 if _boarding_support == raft and raft.tier else 1.0)
+	_boarding_progress = minf(1.0, _boarding_progress + delta / duration)
 	var position_on_route: Vector3
 	if _boarding_progress < 0.62:
 		position_on_route = _boarding_start.lerp(_boarding_route[1], smoothstep(0.06, 0.62, _boarding_progress))
 	else:
 		position_on_route = _boarding_route[1].lerp(_boarding_route[2], smoothstep(0.62, 1.0, _boarding_progress))
 
-	var destination: Vector3 = raft.to_global(position_on_route)
+	var destination: Vector3 = _boarding_support.to_global(position_on_route)
 	if move_and_collide(destination - global_position):
 		is_boarding = false
 		_show_feedback("A passagem pela borda ficou bloqueada.")
@@ -792,7 +893,7 @@ func _move_through_boarding(delta: float) -> void:
 
 
 func _can_use_helm() -> bool:
-	if not raft or not raft.is_player_on_deck(self):
+	if not raft or raft.moored_at or not raft.is_player_on_deck(self) or raft.in_hold(self):
 		return false
 	var offset: Vector3 = raft.to_local(global_position) - raft.helm.position
 	return offset.z >= 0.60 and offset.z <= 1.55 and absf(offset.x) <= 0.56
@@ -816,11 +917,14 @@ func _leave_helm() -> void:
 
 
 func is_item_holdable(item_id: String) -> bool:
-	return Catalog.grade(item_id) > 0 or MealMotion.edible(item_id) or SUPPLIES.has(item_id) or bool(ITEM_HOLDABLE.get(item_id, false))
+	return WEAPON_SWINGS.has(item_id) or Catalog.grade(item_id) > 0 or MealMotion.edible(item_id) or SUPPLIES.has(item_id) or bool(ITEM_HOLDABLE.get(item_id, false))
 
 
-func _start_swing(action: String, construction := false) -> void:
+func _start_swing(action: String, construction := false, repair := false) -> void:
 	if _swinging_tool.is_empty() and not _igniting_fire:
+		if action == LandBuilder.HAMMER and not construction and not _hammer.begin(self, repair):
+			building.open()
+			return
 		_building_swing = construction
 		_swinging_tool = action
 		_tool_swing_elapsed = 0.0
@@ -849,10 +953,23 @@ func _advance_tool_swing(delta: float) -> void:
 			_punch_contact()
 		elif _swinging_tool == "spear_throw":
 			_throw_spear()
+		elif _swinging_tool == "pistol":
+			if is_head_underwater or inventory.ammo < 1:
+				_show_feedback("Suba à superfície para disparar." if is_head_underwater else "Sem cartuchos.")
+				_swinging_tool = ""
+				return
+			_remove_item("ammo",1)
+			_hit_creature(52.0,64.0)
+			_recoil = 1.0
+			_jolt = .72
+			Arms.flash(self,_held_weapons.pistol.to_global(Vector3(0,.062,-.2)))
+			_wear_tool("pistol")
 		elif weapon_action:
 			var stats: Vector2 = SurvivalCombat.MELEE[_swinging_tool]
 			if _hit_creature(stats.x, stats.y):
 				_wear_tool(equipped)
+		elif equipped == LandBuilder.HAMMER and _hammer.target_id != 0:
+			_hammer.contact(self)
 		elif _hit_creature(SurvivalCombat.TOOL_RANGE, SurvivalCombat.TOOL_DAMAGE[Catalog.kind(equipped)]):
 			_wear_tool(equipped)
 		else:
@@ -879,7 +996,10 @@ func _check_apex_sight() -> void:
 func _hit_creature(reach: float, damage: float) -> bool:
 	var origin := camera.global_position
 	var hit := SurvivalCombat.cast(get_world_3d(), origin, origin - camera.global_basis.z * reach, get_rid())
-	if hit.is_empty() or not SurvivalCombat.hit(hit.collider, damage, self):
+	# An untargeted hammer swing is for combat only.
+	if hit.is_empty() or (_swinging_tool == LandBuilder.HAMMER and hit.collider is BasePiece):
+		return false
+	if not SurvivalCombat.hit(hit.collider, damage, self):
 		return false
 	var surface := "flesh"
 	if hit.collider is BasePiece:
@@ -942,6 +1062,9 @@ func can_use_fixture(fixture: Node3D) -> bool:
 		return false
 	if camera.global_position.distance_squared_to(fixture.global_position) >= 3.8 * 3.8:
 		return false
+	if fixture is VillageBed:
+		interaction_ray.force_raycast_update()
+		return not is_swimming and interaction_ray.get_collider() == fixture
 	var support := fixture.get_parent()
 	if support is BasePiece:
 		if support.kind != "floor" or support.is_queued_for_deletion() or is_swimming:
@@ -954,6 +1077,15 @@ func can_use_fixture(fixture: Node3D) -> bool:
 func rest_in_bed(bed: Node3D) -> void:
 	if not can_use_fixture(bed) or not day_night:
 		return
+	if bed is VillageBed:
+		if not day_night.is_night and home_berth == bed.berth_id:
+			home_berth = ""
+			_show_feedback("Ponto de renascimento no navio." if raft and raft.tier else "Ponto de renascimento na jangada.")
+			return
+		home_berth = bed.berth_id
+		if not day_night.is_night:
+			_show_feedback("Ponto de renascimento salvo nesta casa.")
+			return
 	if not day_night.is_night:
 		_show_feedback("Você pode dormir à noite.")
 		return
@@ -963,7 +1095,7 @@ func rest_in_bed(bed: Node3D) -> void:
 	_rest_fade.color = Color(0.02, 0.04, 0.07, 1.0)
 	var fade := create_tween()
 	fade.tween_property(_rest_fade, "color:a", 0.0, 0.72).set_trans(Tween.TRANS_SINE)
-	_show_feedback("Você descansou até o amanhecer.")
+	_show_feedback("Você descansou até o amanhecer. Retorno salvo na vila." if bed is VillageBed else "Você descansou até o amanhecer.")
 	_update_hud()
 
 
@@ -1060,7 +1192,7 @@ func _animate_first_person_hands(delta: float) -> void:
 		held_axe.hide()
 		held_pickaxe.hide()
 		paddle_holder.stow()
-		first_person_rig.climb(raft.to_global(_boarding_route[0]), camera.global_position, global_basis, _boarding_progress)
+		first_person_rig.climb(_boarding_support.to_global(_boarding_route[0]), camera.global_position, global_basis, _boarding_progress)
 		return
 	var holdable: bool = is_item_holdable(equipped)
 	var active_hand_item: String = equipped if holdable else ""
@@ -1314,6 +1446,22 @@ func _animate_first_person_hands(delta: float) -> void:
 			)
 			right_hand_rot = Vector3(windup * 22.0 - follow * 35.0, 10.0, -10.0)
 		right_finger_curl = -44.0
+	elif equipped == "pistol":
+		var kick := _recoil if _swinging_tool == equipped else 0.0
+		right_target_pos = Vector3(.30,-.261+idle_y+dip_offset+.044*kick,-.43+.075*kick)
+		right_target_rot = Vector3(12,24,-9)
+		right_hand_rot = Vector3(-10,2,-3)
+		right_finger_curl = -42
+	elif equipped in ["tin_sword","iron_sword"]:
+		var timing: Vector3 = WEAPON_SWINGS[equipped]
+		var t := _tool_swing_elapsed if _swinging_tool == equipped else 0.0
+		var pull := smoothstep(0,timing.y,t)
+		var cut := smoothstep(timing.y,timing.z+.09,t)
+		var back := smoothstep(timing.z+.11,timing.x,t)
+		right_target_pos = Vector3(.33,-.285+idle_y+dip_offset,-.35) + Vector3(.08*pull-.32*cut,.096*pull-.136*cut,-.13*cut)*(1-back)
+		right_target_rot = Vector3(18,28,-12).lerp(Vector3(6,2,57),pull*(1-back))
+		right_hand_rot = Vector3(-6,2,-4).lerp(Vector3(-22,8,8),cut*(1-back))
+		right_finger_curl = -45
 	elif equipped == "dagger":
 		var t := _tool_swing_elapsed if _swinging_tool == "dagger" else 0.0
 		var timing: Vector3 = WEAPON_SWINGS.dagger
@@ -1448,7 +1596,7 @@ func _animate_first_person_hands(delta: float) -> void:
 	if right_fingers:
 		right_fingers.rotation_degrees.x = lerpf(right_fingers.rotation_degrees.x, right_finger_curl, blend)
 
-	if show_wood or food or _canteen.visible or show_axe or show_pickaxe or equipped == "dagger" or _swinging_tool == "punch" or _stride.weight > 0.0:
+	if show_wood or food or _canteen.visible or show_axe or show_pickaxe or equipped in ["dagger","tin_sword","iron_sword","pistol"] or _swinging_tool == "punch" or _stride.weight > 0.0:
 		first_person_rig.fit_sleeve(1, camera.global_position, camera.global_basis)
 	if _stride.weight > 0.0:
 		first_person_rig.fit_sleeve(0, camera.global_position, camera.global_basis)
@@ -1464,8 +1612,17 @@ func _animate_first_person_hands(delta: float) -> void:
 		handle = held_axe
 	elif show_pickaxe:
 		handle = held_pickaxe
-	elif equipped == "dagger":
-		handle = _held_weapons.dagger
+	elif equipped in ["dagger","tin_sword","iron_sword","pistol"]:
+		handle = _held_weapons[equipped]
+		if equipped == "pistol":
+			handle.global_basis = camera.global_basis*Basis(Vector3.UP,.12)*Basis(Vector3.RIGHT,.055+(_recoil*.32 if _swinging_tool == equipped else 0.0))
+		elif equipped != "dagger":
+			var timing: Vector3 = WEAPON_SWINGS[equipped]
+			var t := _tool_swing_elapsed if _swinging_tool == equipped else 0.0
+			var cut := smoothstep(timing.y,timing.z+.09,t)
+			var weight := smoothstep(0,timing.y,t)*(1-smoothstep(timing.z+.11,timing.x,t))
+			var angle := lerpf(-.88,-.24-1.63*cut,weight)
+			handle.global_basis = camera.global_basis*Basis(Vector3.UP,lerpf(.08,-.54+1.45*cut,weight))*Basis(Vector3.RIGHT,angle)
 	elif _rod.visible:
 		handle = _rod
 	first_person_rig.flex_digits(handle, show_wood or _canteen.visible or (_held_fruit.visible and food), grip_angle)
@@ -1521,11 +1678,8 @@ func _pickup_fixture() -> void:
 		return
 	building.cancel()
 	var item: String = target.get_meta("item_id")
-	packed.pack(item, target)
 	_current_interactable = null
-	target.collision_layer = 0
-	target.queue_free()
-	_credit_pickup(item, 1)
+	Furniture.pack(target, self)
 	var slot := hotbar.find(item)
 	if slot >= 0:
 		_select_hotbar_slot(slot)
@@ -1550,14 +1704,18 @@ func _update_placement_preview() -> void:
 			_preview_on_foundation(item)
 		return
 
-	var deck := Plane(raft.global_basis.y, raft.to_global(Vector3.UP * ShipwreckRaft.DECK_HEIGHT))
+	if item == "deck_tile" and (raft.tier or raft.module_count() >= raft.Plans.EXTRA_LIMIT):
+		_placement_reason = "Limite de módulos atingido. Abra a aba Estaleiro."
+		return
+	var support_y: float = raft.Plans.HOLD_Y if raft.in_hold(self) else raft.deck_height()
+	var deck := Plane(raft.global_basis.y, raft.to_global(Vector3.UP * support_y))
 	var hit: Variant = deck.intersects_ray(camera.global_position, -camera.global_basis.z)
 	if not hit is Vector3 or camera.global_position.distance_squared_to(hit) > 5.2 * 5.2:
 		return
 
 	var dimensions: Vector3 = PLACEABLE_SIZES[item]
 	_placement_local_pos = raft.to_local(hit)
-	_placement_local_pos.y = ShipwreckRaft.DECK_HEIGHT
+	_placement_local_pos.y = support_y
 	if item == "deck_tile":
 		_placement_cell = raft.deck_cell_at(_placement_local_pos)
 		_placement_local_pos = raft.tile_center(_placement_cell)
@@ -1628,9 +1786,11 @@ func build_fixture(item: String, at: Vector3, yaw: float, support: BasePiece = n
 
 
 func use_raft_mast(mast: RaftMast) -> void:
-	if not raft or raft.mast != mast or not raft.is_player_on_deck(self):
+	if not raft or raft.mast != mast or not raft.is_player_on_deck(self) or raft.in_hold(self):
 		return
-	if mast.repaired:
+	if mast.repaired and raft.moored_at:
+		_show_feedback("Solte as amarras no píer antes de abrir a vela.")
+	elif mast.repaired:
 		mast.toggle_sail()
 	elif int(inventory.get("wood", 0)) < RaftMast.REPAIR_COST:
 		_show_feedback("São necessárias %d madeiras para consertar o mastro." % RaftMast.REPAIR_COST)
@@ -1696,8 +1856,20 @@ func _find_interaction() -> String:
 	var equipped: String = _get_equipped_item()
 	if not building.mode.is_empty():
 		return building.prompt
+	if equipped == LandBuilder.HAMMER:
+		var target := HammerWork.aimed(self)
+		if target:
+			if target is BasePiece:
+				_current_interactable = target
+			return HammerWork.prompt(target)
 	# A second copy in the hotbar must not take E away from the placed object.
 	var aimed := interaction_ray.get_collider() as Node
+	if aimed is ShipwreckRaft.Ship.Passage and raft.is_player_on_deck(self) and aimed.below == raft.in_hold(self):
+		_current_interactable = aimed
+		return aimed.get_interaction_prompt()
+	if aimed is VillageBed or aimed is VillagePier or aimed is Merchant or aimed is Bank:
+		_current_interactable = aimed
+		return aimed.prompt(self)
 	var using_fixture := is_instance_valid(_placement_floor) and aimed and aimed.get_parent() == _placement_floor
 	if PLACEABLE_SIZES.has(equipped) and placement_preview.visible and not using_fixture:
 		if is_instance_valid(_placement_floor):
@@ -1728,6 +1900,8 @@ func _find_interaction() -> String:
 		var cam_forward: Vector3 = -camera.global_transform.basis.z
 		var best_score: float = 0.62
 		for item in get_tree().get_nodes_in_group("interactable"):
+			if raft and raft.tier and (raft.in_hold(self) or raft.is_ancestor_of(item)):
+				continue
 			if item is Furnace or item.is_in_group("loot_container") or item.get_parent() is BasePiece:
 				continue
 			if item is RaftCampfire and (is_head_underwater or cam_pos.y <= item.global_position.y):
@@ -1747,6 +1921,8 @@ func _find_interaction() -> String:
 		if tool_target is StorageChest and tool_target != _current_interactable:
 			return "[Clique Esq.] Quebrar baú"
 		return tool_target.get_tool_prompt()
+	elif raft and raft.moored_at and (_current_interactable == raft.helm or (_current_interactable == raft.mast and raft.mast.repaired)):
+		return "Solte as amarras no píer para navegar"
 	elif raft and _current_interactable == raft.helm and not _can_use_helm():
 		return "Fique entre a roda e a popa, olhando para a proa"
 	elif _current_interactable is RaftCampfire or _current_interactable is Furnace:
@@ -1891,6 +2067,12 @@ func _on_fish_caught() -> void:
 func _credit_pickup(item_id: String, amount: int, preferred_slot := -1) -> void:
 	if amount <= 0 or not Catalog.ITEMS.has(item_id):
 		return
+	if item_id == "gold" and inventory.gold + amount > Market.MAX_CASH:
+		var overflow: int = inventory.gold + amount - Market.MAX_CASH
+		drop_loot({"gold": overflow})
+		amount -= overflow
+		if amount == 0:
+			return
 	inventory[item_id] += amount
 	if item_id in hotbar:
 		return
@@ -1989,6 +2171,7 @@ func _refresh_items() -> void:
 		_turned_item = ""
 	if _get_equipped_item() != "fishing_rod":
 		_fishing.cancel()
+	inventory_menu.wallet.set_balance(gold, "Banco  ")
 	inventory_menu.refresh(inventory, hotbar, selected_hotbar_slot, _installed_upgrades(), knows_distiller, wear)
 	if chest_menu.visible:
 		_refresh_chest_ui()
@@ -2004,7 +2187,13 @@ func _consume_inventory_item(item_id: String) -> void:
 		_consume_food(item_id)
 
 
+func can_make_module() -> bool:
+	return raft and not raft.tier and raft.module_count() + inventory.get("deck_tile",0) < raft.Plans.EXTRA_LIMIT
+
+
 func _craft_item(item_id: String) -> void:
+	if item_id == "deck_tile" and not can_make_module():
+		return
 	if not inventory_menu.visible or not Catalog.can_craft(item_id, inventory, _installed_upgrades(), knows_distiller):
 		return
 	var ingredients: Dictionary = Catalog.RECIPES[item_id]
@@ -2017,6 +2206,85 @@ func _craft_item(item_id: String) -> void:
 ## ==========================================
 ## BAÚ DE ARMAZENAMENTO
 ## ==========================================
+
+func drop_loot(goods: Dictionary) -> void:
+	var start := camera.global_position
+	var end := start - camera.global_basis.z.slide(Vector3.UP).normalized()*.95
+	var ray := PhysicsRayQueryParameters3D.create(start,end,1,[get_rid()])
+	var space := get_world_3d().direct_space_state
+	var hit := space.intersect_ray(ray)
+	if hit:
+		end = start.lerp(hit.position,.68)
+	ray.from = end
+	ray.to = end - Vector3.UP*3
+	hit = space.intersect_ray(ray)
+	var point: Vector3 = hit.position if hit else end-Vector3.UP*.35
+	var support := get_tree().current_scene as Node3D
+	if hit and (hit.collider == raft or raft.is_ancestor_of(hit.collider)):
+		support = raft
+	elif point.y < water_level:
+		point.y = water_level
+	Loot.spawn(support,point,goods)
+
+
+func _drop_coins(count: int) -> void:
+	if inventory_menu.visible and not is_dead and count > 0 and count <= mini(Catalog.COIN_STACK,inventory.gold):
+		drop_loot({"gold":count})
+		_remove_item("gold",count)
+
+
+func open_trade(seller: Node3D) -> void:
+	if not (seller is Merchant or seller is Bank) or _is_any_menu_open() or not is_instance_valid(seller) or not _meal.item.is_empty() or _igniting_fire:
+		return
+	interaction_ray.force_raycast_update()
+	if not seller.reachable(self):
+		return
+	_cancel_sprint()
+	_fishing.cancel()
+	_swinging_tool = ""
+	placement_preview.hide()
+	paddle_holder.stow()
+	first_person_rig.hide()
+	if seller is Bank:
+		trade_menu.open_bank(self,seller)
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		return
+	# A separate camera leaves the player's view and interaction ray untouched.
+	_trade_view = Camera3D.new()
+	seller.add_child(_trade_view)
+	_trade_view.fov = 41
+	_trade_view.look_at_from_position(seller.to_global(Vector3(0,1.58,2.05)),seller.to_global(Vector3(.54,1.4,0)))
+	_trade_view.make_current()
+	trade_menu.open(self,seller)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _trade(id: String, buying: bool, amount: int) -> void:
+	if not trade_menu.visible or get_tree().paused:
+		return
+	var seller := trade_menu.merchant
+	interaction_ray.force_raycast_update()
+	if not is_instance_valid(seller) or not seller.reachable(self):
+		_close_all_submenus()
+		return
+	if seller is Bank:
+		if id == "gold" and Market.bank(self,buying,amount):
+			trade_menu.bank_receipt(buying,amount)
+		return
+	var before := Market.funds(self)
+	if Market.exchange(self,seller.smith,buying,id,amount):
+		trade_menu.receipt(Market.funds(self)-before)
+
+
+func _end_trade() -> void:
+	if not trade_menu.visible:
+		return
+	trade_menu.dismiss()
+	if is_instance_valid(_trade_view):
+		_trade_view.queue_free()
+	camera.make_current()
+	first_person_rig.show()
+
 
 func open_chest_ui(chest: StorageChest) -> void:
 	if not can_access_container(chest):
@@ -2037,7 +2305,7 @@ func open_chest_ui(chest: StorageChest) -> void:
 func _refresh_chest_ui() -> void:
 	if not is_instance_valid(_active_chest):
 		return
-	chest_menu.refresh(inventory, _active_chest.contents(), _active_chest.used_capacity(), _active_chest.max_capacity, wear, _active_chest.wear)
+	chest_menu.refresh(inventory, _active_chest.contents(), _active_chest.used_capacity(), _active_chest.max_capacity, wear, _active_chest.wear, _active_chest.is_in_group("pirate_chest"))
 
 
 func _transfer_chest_item(item_id: String, deposit: bool, whole_stack: bool) -> void:
@@ -2047,10 +2315,14 @@ func _transfer_chest_item(item_id: String, deposit: bool, whole_stack: bool) -> 
 		_close_all_submenus()
 		return
 	if deposit:
+		if _active_chest.is_in_group("pirate_chest"):
+			return
 		var owned: int = int(inventory.get(item_id, 0))
 		var amount: int = owned if whole_stack else mini(owned, 1)
 		var before := _active_chest.item_count(item_id)
-		amount = mini(amount, _active_chest.max_capacity - _active_chest.used_capacity())
+		amount = mini(amount, _active_chest.space_for(item_id))
+		if item_id == "gold" and whole_stack:
+			amount = mini(amount,chest_menu.stack_size(true))
 		if not packed.can_store(item_id, amount):
 			chest_menu.show_transfer_hint("Esvazie o baú recolhido antes de guardá-lo em outro baú.")
 			return
@@ -2060,6 +2332,13 @@ func _transfer_chest_item(item_id: String, deposit: bool, whole_stack: bool) -> 
 		_remove_item(item_id, moved)
 	else:
 		var amount: int = _active_chest.item_count(item_id) if whole_stack else 1
+		if item_id == "gold":
+			amount = mini(amount,Market.MAX_CASH-inventory.gold)
+			if whole_stack:
+				amount = mini(amount,chest_menu.stack_size(false))
+			if amount <= 0:
+				chest_menu.show_transfer_hint("Deposite moedas no Banco para liberar espaço.")
+				return
 		_active_chest.packed.copy_to(packed, item_id, amount)
 		wear.append(item_id, inventory[item_id], _active_chest.wear.first(item_id, amount))
 		_add_item(item_id, _active_chest.withdraw(item_id, amount))
@@ -2076,6 +2355,7 @@ func _close_all_submenus() -> void:
 	if hovered:
 		viewport.notify_mouse_exited()
 	building.cancel()
+	_end_trade()
 	sea_chart.hide()
 	inventory_menu.visible = false
 	chest_menu.visible = false
@@ -2087,6 +2367,7 @@ func _close_all_submenus() -> void:
 
 
 func _open_pause_menu() -> void:
+	_end_trade()
 	building.cancel()
 	_cancel_sprint()
 	sea_chart.hide()
@@ -2150,7 +2431,7 @@ func _leave_game() -> void:
 
 
 func _is_any_menu_open() -> bool:
-	return pause_menu.visible or inventory_menu.visible or chest_menu.visible or sea_chart.visible or building.menu.visible or is_dead
+	return pause_menu.visible or inventory_menu.visible or trade_menu.visible or chest_menu.visible or sea_chart.visible or building.menu.visible or is_dead
 
 
 func _show_feedback(msg: String) -> void:
@@ -2179,6 +2460,9 @@ func _trigger_death(reason: String) -> void:
 		return
 	_cancel_sprint()
 	is_dead = true
+	if inventory.gold > 0:
+		drop_loot({"gold":inventory.gold})
+		_remove_item("gold",inventory.gold)
 	_meal.start("")
 	_fishing.cancel()
 	is_boarding = false
@@ -2226,8 +2510,10 @@ func _respawn_player() -> void:
 	hunger = 80.0
 	thirst = max_thirst
 
-	# Reposiciona o jogador no spawn em cima da jangada (ShipwreckRaft)
-	if raft:
+	var home := find_home(home_berth)
+	if home:
+		home.return_player(self)
+	elif raft:
 		global_position = raft.get_spawn_position()
 		rotation = Vector3(0.0, raft.rotation.y, 0.0)
 	else:
@@ -2250,7 +2536,15 @@ func _respawn_player() -> void:
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	_refresh_items()
 	var saved_flask := Catalog.CANTEENS.any(func(id): return inventory[id] > 0)
-	_show_feedback("Você renasceu na jangada. Só o cantil ficou na mochila." if saved_flask else "Você renasceu na jangada e perdeu o inventário.")
+	var place := "na vila" if home else ("no navio" if raft and raft.tier else "na jangada")
+	_show_feedback("Você renasceu %s. " % place + ("Só o cantil ficou na mochila." if saved_flask else "Você perdeu o inventário."))
+
+
+func find_home(id: String) -> VillageBed:
+	for bed: VillageBed in get_tree().get_nodes_in_group("village_bed"):
+		if bed.berth_id == id:
+			return bed
+	return null
 
 
 func _process_survival(delta: float) -> void:
@@ -2315,8 +2609,8 @@ func _update_hud() -> void:
 	if not status_bars or not mode_label:
 		return
 
-	$HUD/Crosshair.visible = not building.menu.visible and not sea_chart.visible and not pause_menu.visible
-	$HUD/HotBarPanel.visible = not building.menu.visible and not chest_menu.visible and not sea_chart.visible and not pause_menu.visible
+	$HUD/Crosshair.visible = not _helm_view and not trade_menu.visible and not building.menu.visible and not sea_chart.visible and not pause_menu.visible
+	$HUD/HotBarPanel.visible = not _helm_view and not trade_menu.visible and not building.menu.visible and not chest_menu.visible and not sea_chart.visible and not pause_menu.visible
 	status_bars.visible = not _is_any_menu_open()
 	mode_label.visible = status_bars.visible
 	interaction_label.visible = status_bars.visible
@@ -2336,25 +2630,43 @@ func _update_hud() -> void:
 			state_text += "  ↑ SUBA"
 	elif is_on_floor() and not is_swimming and (not raft or not raft.is_player_on_deck(self)):
 		state_text = "EM TERRA FIRME"
+		for ship in get_tree().get_nodes_in_group("pirate_ship"):
+			if ship.global_position.distance_squared_to(global_position) < 36:
+				state_text = "NAVIO PIRATA"
+				break
+	if raft and raft.tier and raft.is_player_on_deck(self) and not _at_helm:
+		state_text = "PORÃO" if raft.in_hold(self) else raft.Plans.NAMES[raft.tier].to_upper()
 	var equipped: String = "" if is_boarding or _at_helm else _get_equipped_item()
 	if stance.amount > 0.5 and not is_swimming:
 		state_text += " · AGACHADO"
 	var item_hint: String = ""
 	if equipped == "paddle":
-		if raft and not raft.get_rowing_edge(self).is_zero_approx():
+		if raft and raft.tier:
+			item_hint = "  ·  Use o timão para navegar"
+		elif raft and not raft.get_rowing_edge(self).is_zero_approx():
 			item_hint = "  ·  Segure [Clique Esq.] Remar / [Dir.] Ré"
 		else:
 			item_hint = "  ·  Vá até um dos lados para remar"
 	elif equipped == "deck_tile":
-		item_hint = "  ·  Mire na água junto a uma borda livre"
+		item_hint = "  ·  Abra o Estaleiro" if raft and (raft.tier or raft.module_count() >= raft.Plans.EXTRA_LIMIT) else "  ·  Mire na água junto a uma borda livre"
 	elif PLACEABLE_SIZES.has(equipped):
 		item_hint = "  ·  [Clique Esq.] Posicionar no convés ou na fundação"
-	elif equipped == "dagger":
+	elif equipped == "pistol":
+		item_hint = "  ·  [Clique Esq.] Disparar  ·  %d cartuchos" % inventory.ammo
+	elif equipped in ["dagger","tin_sword","iron_sword"]:
 		item_hint = "  ·  [Clique Esq.] Golpear"
 	elif equipped == "spear":
 		item_hint = "  ·  [Clique Esq.] Estocar / [Dir.] Arremessar"
 	elif Catalog.kind(equipped) == "hammer":
-		item_hint = "  ·  [Dir.] Construir  ·  [R] Recolher mobília  ·  " + ("[Clique Esq.] Golpear" if building.mode.is_empty() else "[Esc] Cancelar")
+		var target := HammerWork.aimed(self)
+		if not building.mode.is_empty():
+			item_hint = "  ·  [Dir.] Construir  ·  [Esc] Cancelar"
+		elif HammerWork.needs_repair(target):
+			item_hint = "  ·  Para construir, mire fora da peça e use [Dir.]"
+		elif target:
+			item_hint = "  ·  Martelo de cobre"
+		else:
+			item_hint = "  ·  [Dir.] Construir  ·  [R] Recolher mobília  ·  [Clique Esq.] Golpear"
 	elif Catalog.kind(equipped) == "axe":
 		item_hint = "  ·  [Clique Esq.] Usar machado"
 	elif Catalog.kind(equipped) == "pickaxe":
@@ -2379,7 +2691,9 @@ func _update_hud() -> void:
 		item_hint = "  ·  [G] Lançar a linha" if _fishing.phase == LineFishing.Phase.IDLE else ""
 
 	if _at_helm:
-		item_hint = "  ·  [A/D] Virar   [E] Soltar   [T] Ver horas   [M] Mapa"
+		item_hint = "  ·  [A/D] Virar   [Mouse] Olhar   [Roda] Zoom   [E] Soltar   [T] Ver horas   [M] Mapa"
+		if raft.tier:
+			item_hint = "  ·  [W] Abrir velas   [S] Recolher / segure para ré   [A/D] Virar   [Mouse] Olhar   [Roda] Zoom   [E] Soltar"
 	elif is_boarding or _igniting_fire or not _meal.item.is_empty() or placement_preview.visible:
 		item_hint = ""
 	elif item_hint.is_empty():

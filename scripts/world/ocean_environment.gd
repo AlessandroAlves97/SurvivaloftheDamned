@@ -36,6 +36,7 @@ var _spawn_timer: float = 0.0
 var _fish_spawn_timer: float = 0.0
 var soundscape := preload("res://scripts/world/sea_audio.gd").new()
 var _fish_container := Territories.new()
+var pirates := preload("res://scripts/world/pirate_events.gd").new()
 var voyages := Slots.new()
 var elapsed := 0.0
 var _since_save := 0.0
@@ -84,6 +85,7 @@ func _tick_autosave(delta: float) -> void:
 func _ready() -> void:
 	for id: String in sea_floor.layout.sites:
 		player.sea_chart.logbook.bosses[id].center = sea_floor.layout.sites[id]
+	ocean_mesh.vessel = player.raft
 	ocean_mesh.global_position.y = water_level
 	_apply_atmosphere(water_level, day_night.night_factor)
 	shark_hunt_timer.timeout.connect(_start_periodic_shark_hunt)
@@ -93,6 +95,7 @@ func _ready() -> void:
 	if sea_floor.layout.generation >= 2:
 		_place_flotsam()
 	call_deferred("_spawn_initial_fish_population")
+	var encounters: Array = _resume_data.get("encounters",[])
 	if not _resume_data.is_empty():
 		elapsed = _resume_data.get("elapsed", 0.0)
 		VoyageState.restore(self, _resume_data)
@@ -102,6 +105,8 @@ func _ready() -> void:
 		chest.store("canteen", 1)
 		chest.store("fiber", 2)
 		chest.store("compass", 1)
+	add_child(pirates)
+	pirates.start(self,encounters)
 
 
 func _place_flotsam() -> void:

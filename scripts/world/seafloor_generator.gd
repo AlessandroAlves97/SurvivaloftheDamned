@@ -57,6 +57,8 @@ const CAVE_DEFINITIONS: Array[Dictionary] = [
 
 const Layout := preload("res://scripts/world/voyage_layout.gd")
 var world_seed := 0
+const Village := preload("res://scripts/world/coastal_village.gd")
+var villages: Array[Village] = []
 var layout: Layout
 var voyage: Dictionary = {}
 var _terrain := SeafloorTerrain.new()
@@ -79,6 +81,11 @@ func _ready() -> void:
 	add_child(camps)
 	layout = Layout.new(world_seed, CAVE_DEFINITIONS, int(voyage.get("generation", Layout.GENERATION)))
 	_terrain.initialize(layout, camps, voyage)
+	for site in layout.harbors:
+		var village := Village.new()
+		village.build(site,_terrain.height_at)
+		add_child(village)
+		villages.append(village)
 	voyage = {}
 	_init_shared_materials()
 	if layout.generation == 1:
@@ -131,6 +138,8 @@ func has_terrain_at(point: Vector2) -> bool:
 
 func update_exploration(focus: Vector3, daylight: float) -> void:
 	_terrain.update_focus(focus)
+	for village in villages:
+		village.visible = village.global_position.distance_squared_to(focus) < 115.0*115.0
 	_terrain.set_daylight(daylight)
 
 

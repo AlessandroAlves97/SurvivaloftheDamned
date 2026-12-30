@@ -239,6 +239,8 @@ func _sample_height(point: Vector2, islands: Array[Vector4] = _layout.islands, c
 				var approach := (1.0 - smoothstep(2.0, 7.5, absf(p.x))) * (1.0 - smoothstep(8.0, 14.0, absf(p.y)-cave.length*0.5))
 				height = lerpf(height, minf(height, 3.51 + crags*0.27), approach)
 				height = lerpf(height, maxf(height, crown), ridge)
+		for site in _layout.harbors:
+			height = site.grade(point, height)
 		return height
 	height = Waters.basin_height(point, height, rolling, _layout.sites)
 	return IslandRelief.height_at(point, clampf(height, -142.0, -8.5), rolling, crags, islands)
@@ -287,6 +289,8 @@ func _mesh_chunk(key: Vector2i, heights: PackedFloat32Array) -> StaticBody3D:
 			if vertex.y > 0.25:
 				var point: Vector2 = origin + Vector2(vertex.x, vertex.z)
 				turf = IslandRelief.grass_coverage(point, _noise.get_noise_2d(point.x, point.y), _layout.islands)
+				for site in _layout.harbors:
+					turf *= 1.0 - site.street(point)
 			colors[vertex_index] = Color(turf, 0.0, 0.0, 1.0)
 			normals[vertex_index] = Vector3(
 				heights[sample_index - 1] - heights[sample_index + 1], GRID_STEP * 2.0,

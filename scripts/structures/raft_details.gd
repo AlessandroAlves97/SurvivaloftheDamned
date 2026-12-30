@@ -8,19 +8,21 @@ static var _cord := Meshes.material(Color("967650"))
 static var _peg := Meshes.material(Color("513424"))
 
 
-static func add_deck(parent: Node3D, center: Vector3, size: float, variant: int) -> void:
+static func add_deck(parent: Node3D, center: Vector3, size: float, variant: int) -> MeshInstance3D:
 	var deck := MeshInstance3D.new()
 	deck.mesh = deck_mesh(size, variant)
 	deck.position = center
 	parent.add_child(deck)
+	return deck
 
 
 # Tie the new planks to the older ones just below the seam left by the rail.
-static func add_joint(parent: Node3D, center: Vector3, side: Vector2i, length_m: float) -> void:
+static func add_joint(parent: Node3D, center: Vector3, side: Vector2i, length_m: float) -> MeshInstance3D:
 	var beam := Meshes.box(parent, Vector3(length_m - 0.016, 0.12, 0.26), _peg, center - Vector3.UP * 0.18)
 	if side.x != 0:
 		beam.rotation.y = PI * 0.5
 		beam.position.y -= 0.012
+	return beam
 
 
 static func deck_mesh(size: float, variant: int) -> ArrayMesh:

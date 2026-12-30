@@ -2,6 +2,7 @@ extends RefCounted
 
 const Waters := preload("res://scripts/world/apex_waters.gd")
 
+const Loot := preload("res://scripts/items/loot_bag.gd")
 const Chest := preload("res://scripts/structures/storage_chest.gd")
 const Furniture := preload("res://scripts/structures/furniture.gd")
 const Steak := preload("res://scripts/items/shark_meat.gd")
@@ -28,6 +29,7 @@ static func capture(world) -> Dictionary:
 		"world_seed": world.sea_floor.world_seed,
 		"generation": world.sea_floor.layout.generation,
 		"player": {
+			"berth": player.home_berth, "gold": player.gold,
 			"pos": _xyz(player.global_position), "yaw": player.rotation.y, "pitch": player.head.rotation.x,
 			"velocity": _xyz(player.velocity), "hp": player.health, "oxygen": player.oxygen,
 			"hunger": player.hunger, "thirst": player.thirst, "rain": player._rain_timer, "poison": player._poison_timer,
@@ -44,6 +46,11 @@ static func capture(world) -> Dictionary:
 		"bases": player.building.snapshot(), "chests": {}, "raft": _raft_state(raft)
 	}
 	var tree: SceneTree = world.get_tree()
+	data.encounters = world.pirates.snapshot()
+	data.loot = []
+	for bag: Loot in tree.get_nodes_in_group("loose_loot"):
+		if not bag.is_queued_for_deletion():
+			data.loot.append({"pos":_xyz(bag.position),"on_raft":bag.get_parent()==raft,"items":bag.items.duplicate()})
 	# Fixed chests have stable scene paths. Built ones are recorded with their support.
 	for chest: Chest in tree.get_nodes_in_group("storage_chest"):
 		if not chest.is_queued_for_deletion() and not chest.has_meta("item_id"):
@@ -82,12 +89,12 @@ static func capture(world) -> Dictionary:
 static func _raft_state(raft) -> Dictionary:
 	var data := {
 		"pos": _xyz(raft.global_position), "yaw": raft.rotation.y, "velocity": _xyz(raft.linear_velocity_xz),
+		"port": raft.moored_at.port if raft.moored_at else -1,
 		"turn": raft.angular_velocity_y, "mast": raft.mast.repaired, "sail": raft.mast.sail_raised,
-		"helm": raft.helm.installed, "tiles": [], "furniture": Furniture.snapshot(raft.placed_structures)
+		"helm": raft.helm.installed, "tier": raft.tier, "tiles": [], "furniture": Furniture.snapshot(raft.placed_structures)
 	}
-	for cell: Vector2i in raft._deck_cells:
-		if not Rect2i(0, 0, 2, 2).has_point(cell):
-			data.tiles.append([cell.x, cell.y])
+	for tile in raft.connected_extensions():
+		data.tiles.append([tile.cell.x, tile.cell.y, tile.hp])
 	return data
 
 
@@ -100,14 +107,20 @@ static func restore(world, data: Dictionary) -> void:
 	raft.rotation.y = boat.yaw
 	raft.linear_velocity_xz = _vector(boat.velocity)
 	raft.angular_velocity_y = boat.turn
-	for pair: Array in boat.tiles:
-		raft.add_deck_tile(Vector2i(pair[0], pair[1]))
+	for tile: Array in boat.tiles:
+		raft._restore_tile(Vector2i(tile[0], tile[1]), tile[2])
 	if boat.mast:
 		raft.mast.repair()
 	if boat.sail:
 		raft.mast.toggle_sail()
 	if boat.helm:
 		raft.helm.install()
+	if boat.get("tier",0) > 0:
+		raft.fit_hull(int(boat.tier))
+	for village in world.sea_floor.villages:
+		if village.site.id == boat.get("port",-1):
+			raft.moor(village.pier)
+			break
 	for chest: Chest in world.get_tree().get_nodes_in_group("storage_chest"):
 		if chest.has_meta("item_id"):
 			continue
@@ -117,6 +130,9 @@ static func restore(world, data: Dictionary) -> void:
 		else:
 			chest.queue_free()
 	Furniture.restore(raft.placed_structures, boat.furniture)
+	for bag in data.get("loot",[]):
+		var parent: Node3D = raft if bag.on_raft else world
+		Loot.spawn(parent,parent.to_global(_vector(bag.pos)),bag.items)
 	world.day_night.time_of_day = data.hour
 	world.day_night.advance(0.0)
 	var interval: float = world.shark_hunt_timer.wait_time
@@ -143,6 +159,9 @@ static func restore(world, data: Dictionary) -> void:
 
 
 static func _restore_player(player, data: Dictionary) -> void:
+	var home = player.find_home(data.get("berth",""))
+	player.home_berth = home.berth_id if home else ""
+	player.gold = int(data.get("gold",0))
 	player.global_position = _vector(data.pos)
 	player.rotation.y = data.yaw
 	player.head.rotation.x = data.pitch

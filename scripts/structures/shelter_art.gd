@@ -42,6 +42,10 @@ func _build(kind: String, tier: int) -> ArrayMesh:
 			else:
 				_block(Vector3.ZERO, Vector3(0.55,0.12,0.78), IRON, 3)
 		_: _wall(kind)
+	return _finish()
+
+
+func _finish() -> ArrayMesh:
 	_s.generate_normals()
 	if not _surface.shader:
 		_surface.shader = preload("res://shaders/shelter.gdshader")

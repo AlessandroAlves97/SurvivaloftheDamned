@@ -1,5 +1,7 @@
 extends StaticBody3D
 
+signal canvas_changed(raised: bool)
+
 const REPAIR_COST: int = 8
 
 var repaired: bool = false
@@ -48,3 +50,4 @@ func toggle_sail() -> void:
 		sail_raised = not sail_raised
 		_raised_cloth.visible = sail_raised
 		_furled_cloth.visible = not sail_raised
+		canvas_changed.emit(sail_raised)

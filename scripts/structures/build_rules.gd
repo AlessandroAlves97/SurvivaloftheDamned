@@ -1,6 +1,7 @@
 extends RefCounted
 
 ## Coordinates in decimetres. Even spans keep both shared edges exact on save.
+const Catalog := preload("res://scripts/items/item_catalog.gd")
 const HALF := 16
 const SPAN := HALF * 2
 const WIDTH := SPAN * 0.1
@@ -56,6 +57,32 @@ static func missing(cost: Dictionary, inventory: Dictionary) -> String:
 		if count < cost[id]:
 			return "Falta %s  ·  %d/%d" % [UNITS[id], count, cost[id]]
 	return ""
+
+
+static func _recipe(kind: String, tier: int) -> Dictionary:
+	if kind == "deck_tile":
+		return Catalog.RECIPES.deck_tile
+	return COST[kind] if tier == 0 else UPGRADES[tier - 1]
+
+
+# One blow mends the missing fraction using the material of the current grade.
+static func repair_cost(kind: String, tier: int, hp: float) -> Dictionary:
+	var cost := {}
+	if hp < HEALTH[tier]:
+		var fraction := 0.75 * (1.0 - hp / float(HEALTH[tier]))
+		var recipe := _recipe(kind, tier)
+		for id: String in recipe:
+			cost[id] = ceili(recipe[id] * fraction)
+	return cost
+
+
+# Recover half of each investment, including previous upgrades. A single
+# binding on a deck module remains reusable.
+static func add_salvage(result: Dictionary, kind: String, tier: int) -> void:
+	for grade in range(tier + 1):
+		var recipe := _recipe(kind, grade)
+		for id: String in recipe:
+			result[id] = result.get(id, 0) + maxi(1, floori(recipe[id] * 0.5))
 
 
 static func valid_save(records: Variant) -> bool:

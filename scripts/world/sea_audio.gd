@@ -79,6 +79,30 @@ func _near(stream: AudioStream, gain: float, pitch := 1.0) -> void:
 	source.play()
 
 
+var _crack: AudioStreamWAV
+
+
+func shot(point: Vector3) -> void:
+	if not playback:
+		return
+	if not _crack:
+		# Sharp transient followed by a low report and a short wash of filtered noise.
+		_crack = AudioStreamWAV.new()
+		_crack.format = AudioStreamWAV.FORMAT_16_BITS
+		_crack.mix_rate = 22050
+		var bytes := PackedByteArray()
+		bytes.resize(22050)
+		var tail := 0.0
+		for i in 11025:
+			var t := float(i)/22050
+			var noise := _rng.randf_range(-1.0,1.0)
+			tail = lerpf(tail,noise,.18)
+			var snap := noise*exp(-t*84.0) + .58*sin(540*t+2.5*sin(t*252))*exp(-t*28.0)
+			bytes.encode_s16(2*i,int(27200*tanh(snap+tail*1.9*exp(-t*11))))
+		_crack.data = bytes
+	_spot(_crack,point,-6,_rng.randf_range(.96,1.04),12)
+
+
 func _impact(surface: String, point: Vector3) -> void:
 	_spot(IMPACTS[surface], point, -6, _rng.randf_range(0.88, 1.09))
 

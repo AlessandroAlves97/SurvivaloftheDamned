@@ -8,6 +8,8 @@ uniform float roughness : hint_range(0.0, 1.0) = 0.21;
 uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, filter_nearest;
 uniform sampler2D swell : repeat_enable, filter_linear_mipmap;
 uniform vec4 waves[3];
+uniform vec2 hold_half = vec2(0.0);
+uniform vec4 ship_frame;
 uniform float grid_step = 0.5;
 uniform float wave_time = 0.0;
 varying vec2 sea_pos;
@@ -32,6 +34,12 @@ void vertex() {
 }
 
 void fragment() {
+	// Keep the sea outside the closed walls of the moving cargo hold.
+	if (hold_half.x > 0.0) {
+		vec2 r = sea_pos - ship_frame.xy;
+		vec2 local = vec2(dot(r,ship_frame.zw), dot(r,vec2(-ship_frame.w,ship_frame.z)));
+		if (all(lessThan(abs(local),hold_half))) { discard; }
+	}
 	float near_detail = 1.0 - smoothstep(22.0, 100.0, -VERTEX.z);
 	vec2 noise_uv = sea_pos * vec2(0.082, 0.15);
 	vec2 ripples = vec2(texture(swell, noise_uv + wave_time * vec2(0.012, -0.022)).r,

@@ -143,7 +143,7 @@ func _run() -> void:
 	_aim(knob)
 	_press("primary")
 	p._advance_tool_swing(0.61)
-	_check(door.hp == 944 and first.hp == 100,"dano localizado de combate")
+	_check(door.hp == 720 and first.hp == 100,"martelo remove um quarto da vida da porta de ferro")
 	_press("interact")
 	for frame in 21:
 		await physics_frame
@@ -182,7 +182,7 @@ func _run() -> void:
 		return
 	await _settle()
 	door = builder.pieces.get(door_key)
-	_check(builder.pieces.size() == expected and door != null and door.tier == 3 and door.hp == 944 and door.swing != 0,"restaura peças, vida e abertura")
+	_check(builder.pieces.size() == expected and door != null and door.tier == 3 and door.hp == 720 and door.swing != 0,"restaura peças, vida e abertura")
 	first = builder.pieces.get(Rules.key(cell,0))
 	if first:
 		first.receive_weapon_hit(100,p)

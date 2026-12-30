@@ -46,6 +46,26 @@ static func on_support(parent: Node3D) -> Array[Node3D]:
 	return result
 
 
+static func pack(node: StaticBody3D, player) -> void:
+	var item: String = node.get_meta("item_id")
+	player.packed.pack(item, node)
+	node.collision_layer = 0
+	node.queue_free()
+	player._credit_pickup(item, 1)
+
+
+# Manual dismantling keeps contents and work in progress just like R.
+# A bed can straddle two deck modules, so check its full rotated footprint.
+static func pack_supported(parent: Node3D, player, area := Rect2()) -> void:
+	for node in on_support(parent):
+		if area.has_area():
+			var size: Vector2 = node.get_meta("footprint")
+			var center := Vector2(node.position.x, node.position.z)
+			if not area.intersects(Rect2(center - size * 0.5, size)):
+				continue
+		pack(node, player)
+
+
 static func snapshot(parent: Node3D) -> Array:
 	var records := []
 	for node in on_support(parent):

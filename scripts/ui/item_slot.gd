@@ -9,6 +9,7 @@ signal storage_double_clicked(item_id: String)
 
 enum StorageSide { NONE, INVENTORY, CONTAINER }
 
+var units := 0
 var item_id: String = ""
 var hotbar_index: int = -1
 var draggable: bool = false
@@ -52,6 +53,7 @@ var _fraction := -1.0
 func set_item(id: String, count_text: String = "", key_hint: String = "", enough: bool = true) -> void:
 	var details: Dictionary = Catalog.ITEMS.get(id, {})
 	item_id = id
+	units = count_text.to_int()
 	_fraction = -1.0
 	_icon.texture = details.get("icon")
 	_key.text = key_hint
@@ -176,7 +178,7 @@ func _get_drag_data(_position: Vector2) -> Variant:
 	preview.position = -preview.size * 0.5
 	set_drag_preview(preview)
 	if storage_side != StorageSide.NONE:
-		return {"item_id": item_id, "storage_side": storage_side, "storage_session": storage_session}
+		return {"item_id": item_id, "storage_side": storage_side, "storage_session": storage_session, "units": units}
 	return {"item_id": item_id, "source_slot": hotbar_index}
 
 

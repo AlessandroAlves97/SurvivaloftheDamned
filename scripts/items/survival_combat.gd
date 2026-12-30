@@ -7,6 +7,8 @@ const TOOL_DAMAGE := {"hammer": 16.0, "axe": 18.0, "pickaxe": 14.0}
 const TOOL_RANGE := 2.05
 const SPEAR_THROW_DAMAGE := 31.0
 const MELEE := {
+	"tin_sword": Vector2(2.46, 43.0),
+	"iron_sword": Vector2(2.72, 58.0),
 	"dagger": Vector2(1.90, 40.0),
 	"spear": Vector2(3.75, 24.0),
 }

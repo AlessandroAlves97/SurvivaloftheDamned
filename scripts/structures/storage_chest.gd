@@ -21,10 +21,12 @@ func _ready() -> void:
 
 
 func get_interaction_prompt() -> String:
-	return "Abrir baú"
+	return "Saquear baú pirata" if is_in_group("pirate_chest") else "Abrir baú"
 
 
 func get_display_name() -> String:
+	if is_in_group("pirate_chest"):
+		return "Baú pirata"
 	if is_in_group("island_cache"):
 		return "Baú de náufrago"
 	return "Baú inicial" if is_starter else "Baú de armazenamento"
@@ -40,15 +42,23 @@ func item_count(item_id: String) -> int:
 
 func used_capacity() -> int:
 	var total: int = 0
-	for count: int in _contents.values():
-		total += count
+	for id in _contents:
+		total += ceili(float(_contents[id])/Catalog.COIN_STACK) if id == "gold" else _contents[id]
 	return total
+
+
+func space_for(id: String) -> int:
+	var free := maxi(0,max_capacity-used_capacity())
+	if id != "gold":
+		return free
+	var partial := item_count(id)%Catalog.COIN_STACK
+	return free*Catalog.COIN_STACK + (Catalog.COIN_STACK-partial if partial > 0 else 0)
 
 
 func store(item_id: String, amount: int) -> int:
 	if item_id.is_empty() or amount <= 0:
 		return 0
-	var stored: int = clampi(amount, 0, maxi(0, max_capacity - used_capacity()))
+	var stored: int = clampi(amount, 0, space_for(item_id))
 	if stored > 0:
 		_contents[item_id] = item_count(item_id) + stored
 	return stored
@@ -72,7 +82,7 @@ func interact(player: Node) -> void:
 
 
 func can_take_tool_hit(tool: String) -> bool:
-	return Catalog.kind(tool) == "axe" and _axe_hits_left > 0
+	return not is_in_group("pirate_chest") and Catalog.kind(tool) == "axe" and _axe_hits_left > 0
 
 
 func get_tool_prompt() -> String:

@@ -41,8 +41,13 @@ godot --headless --path . --fixed-fps 60 --script res://tests/test_cavern_layout
 godot --headless --path . --fixed-fps 60 --script res://tests/test_caverns.gd
 godot --headless --path . --fixed-fps 60 --script res://tests/test_metallurgy.gd
 godot --headless --path . --fixed-fps 60 --script res://tests/test_bases.gd
+godot --headless --path . --fixed-fps 60 --script res://tests/test_hammer.gd
 godot --headless --path . --fixed-fps 60 --script res://tests/test_furniture.gd
 godot --headless --path . --fixed-fps 60 --script res://tests/test_relocation.gd
+godot --headless --path . --fixed-fps 60 --script res://tests/test_villages.gd
+godot --headless --path . --fixed-fps 60 --script res://tests/test_trade.gd
+godot --headless --path . --fixed-fps 60 --script res://tests/test_raids.gd
+godot --headless --path . --fixed-fps 60 --script res://tests/test_shipyard.gd
 ```
 
 O primeiro cobre o barril, o ciclo de luz, os pontos de embarque e renascimento, a pesca, a pausa e as opções gráficas. O segundo simula teclado e mouse para validar inventário, barra rápida, receitas, consumo e perda de itens. O terceiro confere o relógio, os rumos da bússola, o saque e a persistência dos baús entre visitas, além das malhas marinhas e da escala do tubarão. O quarto exercita queda e consumo de frutas, plantio, recarga de terreno, bloqueio por construções e renovação em outro trecho da ilha. O quinto valida os ícones, os baús, as prévias de construção, as bordas da jangada, a vela, o timão e a cena de comparação. O sexto verifica a articulação das mãos, a distância entre os dedos durante o nado, o apoio ao subir, a pegada do remo e da vara e a volta ao repouso. O sétimo cobre a carta, as marcas, os controles, a troca de regiões e o encaixe da cama no convés reduzido. O oitavo testa espaços vazios, soco, colheita por mira, restauração do mundo, pilotagem e recuperação da gravação anterior em um arquivo exclusivo para teste. O nono testa a pausa visual, a altura sob obstáculos, a corrida, o nado rápido, a distribuição das pilhas e o consumo na hora da mordida. Também confere o alinhamento do punho e a orientação da palma com cada fruta.
@@ -50,6 +55,8 @@ O primeiro cobre o barril, o ciclo de luz, os pontos de embarque e renascimento,
 O décimo testa a captura de teclas e botões do mouse, os dois modos de corrida em terra e na água, a perda de foco, as trocas de atalhos, as dicas e a persistência em um arquivo temporário. O teste do menu principal simula teclado e mouse, alterna entre as cenas, guarda preferências e recupera uma viagem pela cópia de segurança. O teste de múltiplas viagens confere a importação, o salvamento automático, a troca de vaga, o cancelamento e a recuperação após interrupção. Rode os testes de inventário, colheita, carta, movimento, viagem, múltiplas viagens, atalhos e menu principal também sem `--headless` para conferir a captura do mouse. Confira a contagem de falhas e eventuais erros no log. Os shaders precisam ser conferidos também no modo gráfico.
 
 O [teste de combate marinho](../tests/test_marine_combat.gd) usa uma viagem temporária. Exercita os golpes, a mordida, o descarregamento de setores, a volta dos tubarões, a barra de vida e o preparo da carne.
+
+O [teste do martelo](../tests/test_hammer.gd) cobre os golpes, o custo dos reparos, o retorno de materiais, o apoio das extensões, os móveis sobre as peças retiradas e o salvamento dos danos.
 
 O [teste de reposicionamento](../tests/test_relocation.gd) verifica os giros, o recolhimento com o martelo e a troca de mobília entre convés e fundação com salvamento durante o transporte.
 
@@ -95,16 +102,77 @@ Para comparar o custo de geração em CPU, execute `godot --headless --path . --
 
 ## Bases terrestres
 
-Com o martelo de cobre equipado, o botão direito abre o [menu de construção](../scripts/ui/build_menu.gd). Escolha a peça, mire e confirme com o botão esquerdo. A prévia verde permite construir. A vermelha indica o impedimento. Esc cancela a ferramenta de construção e devolve o golpe normal.
+Com o martelo de cobre equipado, mire fora de peças danificadas e use o botão direito para abrir o [menu de construção](../scripts/ui/build_menu.gd). Escolha a peça, mire e confirme com o botão esquerdo. A prévia verde permite construir. A vermelha indica o impedimento. Esc cancela a ferramenta de construção e devolve o golpe normal.
 
 - A primeira fundação precisa de uma clareira seca, com baixa inclinação e fora das entradas de cavernas. Para ampliar, mire perto de uma borda. O [construtor](../scripts/structures/land_builder.gd) usa lados de 3,2 m e uma única parede por divisa. Paredes, janelas e portas encaixam nas quatro bordas. O telhado precisa da fundação e de pelo menos uma lateral.
 - Para mobiliar, equipe um baú, cama, fogueira ou fornalha na barra rápida e mire no convés ou na fundação. A prévia começa alinhada à câmera. Gire a roda do mouse para cima (direita) ou para baixo (esquerda) em passos de 90°. Depois do primeiro giro, a direção fica fixa em relação ao piso. O clique esquerdo confirma a prévia verde. Na base, cada objeto precisa caber por inteiro em uma fundação e deixar espaço para as paredes e portas.
 - Para mover, equipe o martelo de cobre, mire de perto e pressione **R**. O atalho pode ser alterado em **Opções → Atalhos**. O móvel vai para a mão se tiver espaço ou uma pilha na barra rápida. Caso contrário, fica na mochila. É possível levá-lo do convés para uma base e vice-versa. O baú inicial e os baús encontrados no cenário permanecem fixos.
 - O [último móvel recolhido](../scripts/items/packed_furniture.gd) sai primeiro da pilha. O baú conserva a carga e o desgaste das ferramentas. Esvazie-o antes de guardá-lo em outro baú. O cozimento, a destilação e a fundição ficam suspensos durante o transporte e continuam ao recolocar a estação. Use **E** para interagir.
-- Cada fundação guarda a [mobília](../scripts/structures/furniture.gd) em coordenadas locais. A melhoria do piso mantém os objetos. Se a fundação cair, o inventário recebe a mobília, o conteúdo dos baús e o destilador instalado. O jogador recupera o produto pronto ou o ingrediente de um preparo interrompido. O combustível gasto não é devolvido.
+- Cada fundação guarda a [mobília](../scripts/structures/furniture.gd) em coordenadas locais. A melhoria do piso mantém os objetos. Se a fundação cair em combate, o inventário recebe a mobília, o conteúdo dos baús e o destilador instalado. O jogador recupera o produto pronto ou o ingrediente de um preparo interrompido. O combustível gasto não é devolvido.
 - Use E na porta ou no batente. Portas externas têm degraus que somem ao encaixar uma fundação vizinha.
 - **Melhorar estrutura** afeta a peça na mira e restaura sua vida. Madeira e palha têm 100 PV. Seis madeiras reforçam para 240 PV, oito pedras elevam para 480 PV e quatro barras de ferro para 960 PV. As [regras](../scripts/structures/build_rules.gd) concentram custos e vida. Cada construção ou melhoria consome um uso do martelo.
 - Cada [peça](../scripts/structures/base_piece.gd) recebe impactos de armas e ferramentas. Destruir uma fundação derruba sua cobertura e as laterais sem apoio. Uma parede compartilhada permanece enquanto uma das fundações existir. Perder a última lateral também derruba o telhado.
+
+### Desmontagem e conserto
+
+Cancele a prévia de construção com **Esc** e equipe o [martelo de cobre](../scripts/structures/hammer_work.gd). Mantenha a mira na mesma peça até o impacto. O alcance é de 3,1 m.
+
+- **Clique esquerdo** tira 25% da vida máxima. Uma peça intacta precisa de quatro golpes. A mira avisa antes do último. A desmontagem devolve metade de cada material da receita original e de cada melhoria, arredondada para baixo com mínimo de uma unidade por material. Um módulo de convés devolve duas madeiras e uma fibra.
+- **Clique direito** em uma peça danificada restaura toda a vida. A mira mostra o custo antes do golpe. O cálculo usa a receita do nível atual, multiplicada pela fração de vida perdida e por 0,75, com arredondamento para cima. Sem os recursos necessários, a peça, a mochila e o martelo permanecem como estavam.
+- A desmontagem recolhe automaticamente os móveis que ficariam sem apoio, com a carga e os preparos em andamento. Na base, peças que caem por perda de apoio também devolvem materiais. Destruição em combate não devolve materiais de construção.
+- O convés original é fixo. Se a remoção de uma extensão fosse separar outra da jangada, o último golpe fica bloqueado. Desmonte primeiro os módulos externos ou crie outra ligação com o convés.
+
+## Da jangada ao brigue
+
+Os três cascos do jogador vêm do Blender 2.79. Os arquivos [balandra.glb](../assets/models/raft/balandra.glb), [escuna.glb](../assets/models/raft/escuna.glb) e [brigue.glb](../assets/models/raft/brigue.glb) usam metros, origem na linha d'água e proa voltada para −Z. Na reexportação, mantenha os nomes dos objetos e as coordenadas UV. A malha `RaisedCloth` usa U para os painéis de lona e V para a distância à verga. Os cabos `Sheets` acompanham a vela aberta. `StandingRig` permanece visível com a vela recolhida.
+
+O Godot controla as colisões, o porão, a escotilha e o timão. As portinholas, os canhões e as âncoras são detalhes visuais.
+
+Encaixe até quatro módulos adicionais de convés, conserte o mastro e instale o timão. Para evoluir, fique no convés superior, em mar aberto, com a embarcação parada, a vela recolhida e as amarras soltas. Abra **Inventário → Estaleiro**. O painel mostra as quantidades disponíveis e avisa se falta espaço ou profundidade. Cada linha da tabela indica o custo daquela etapa.
+
+| Casco | Convés principal | Madeira | Fibra | Barras de cobre | Barras de estanho | Barras de ferro |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Balandra | 6,3 × 10,5 m | 28 | 10 | 2 | — | — |
+| Escuna | 8,4 × 14,7 m | 48 | 18 | 4 | 3 | — |
+| Brigue | 10,5 × 18,9 m | 76 | 28 | 6 | 5 | 4 |
+
+- A transformação incorpora as extensões ao casco. A partir da balandra, cada etapa substitui o casco inteiro. Móveis que perderiam apoio ou bloqueariam a passagem voltam para a mochila com a carga e os preparos em andamento.
+- Mire na escotilha à esquerda do centro do convés e use **Interagir** para entrar no porão. Volte pela escada. Cada melhoria acrescenta um baú junto à proa. É possível instalar e recolher móveis em ambos os pisos.
+- Da jangada inicial ao Brigue, assumir o timão ativa a [câmera em terceira pessoa](../scripts/player/helm_camera.gd). Mova o mouse para olhar em volta e gire a rodinha para cima para aproximar ou para baixo para afastar. A distância se adapta ao porte da embarcação e o ajuste é mantido ao reassumir o timão na mesma sessão.
+- Após dois segundos sem mover o mouse, a câmera volta gradualmente para trás da embarcação em movimento e conserva a inclinação escolhida. Segure **T** para consultar o relógio. Soltar o timão restaura a primeira pessoa. O [teste da câmera](../tests/test_helm_camera.gd) verifica os quatro portes, os limites do zoom, o retorno da carta e do relógio e o carregamento no timão.
+- Para subir da água, nade de frente para uma das escadas laterais a meia-nau. No timão, **W** abre as velas, **S** as recolhe e, se mantido, dá ré. **A/D** alteram o rumo e **E** solta o timão. Os atalhos respeitam as configurações do jogador.
+- [Dimensões e custos](../scripts/structures/ship_plans.gd) são compartilhados pelo painel e pelo [Estaleiro](../scripts/structures/shipyard.gd). O [teste de navegação e carga](../tests/test_shipyard.gd) verifica a conversão, a atracação, as escadas, a mobília, o salvamento no porão e a compatibilidade com jangadas antigas.
+
+## Vilas costeiras
+
+Em **Novo jogo**, a geração 5 reserva uma ilha grande para uma vila e, quando uma ilha secundária tem espaço, cria outra. Pelo menos uma das grandes continua livre para construir. As viagens anteriores e a cena de teste aberta com F6 conservam a geografia original.
+
+Cada [vila](../scripts/world/coastal_village.gd) tem três casas, uma loja de mantimentos, uma ferraria e um píer. O [plano do porto](../scripts/world/harbor_site.gd) orienta o relevo e restringe o plantio e a renovação dos recursos na área ocupada. O martelo bloqueia fundações em toda a ilha.
+
+- Aproxime a jangada da lateral do píer, mire nas tábuas ou em um dos postes e use **Interagir** (E por padrão). Atracar recolhe a vela e interrompe o movimento. A mesma ação solta as amarras.
+- Use uma cama da vila para definir onde renascer. À noite, a ação também avança até o amanhecer. Durante o dia, use de novo a cama marcada para voltar a renascer na jangada.
+- A viagem guarda os identificadores da cama e do porto. Ao carregar, o jogo confere se a cama existe e se há uma borda da jangada ao alcance das amarras.
+- O [teste das vilas](../tests/test_villages.gd) verifica a distribuição em 200 mapas, o trajeto a pé, a proteção da ilha, a atracação e o retorno após salvar longe do porto.
+
+### Comércio em Ouro
+
+Mire no vendedor e use **Interagir** (E por padrão). Escolha **Comprar** ou **Vender**, selecione o item e ajuste a quantidade. A tela mostra o valor total da troca e o saldo previsto. Esc ou Tab fecha o balcão. A compra usa o mesmo sistema de coleta que prioriza a barra rápida.
+
+- **Rosa** negocia mantimentos, fibras e varas de pesca. Aceita também carne de tubarão crua.
+- **Bento** vende ferramentas básicas, armas simples, madeira, pedra e carvão. Compra também minérios, barras e ferramentas de metal. Paga por cada ferramenta conforme a durabilidade restante, na mesma ordem de uso da pilha.
+- As vendas pagam em moedas. Cada pilha tem até **999 moedas** e ocupa um espaço na barra, na mochila ou no baú. Com o inventário aberto, clique com o botão direito para largar a pilha. Ao morrer, você deixa as moedas que carregava numa bolsa recuperável.
+- Use **Interagir** no cofre da hospedaria com a placa **Banco** para depositar ou sacar. O saldo pertence ao personagem daquela viagem e fica disponível em todas as vilas, inclusive depois da morte. As lojas gastam as moedas em mãos primeiro e descontam do Banco apenas a diferença.
+
+Os [catálogos e preços](../scripts/items/market.gd) são fixos. Cada balcão tem estoque ilimitado e permite até 99 unidades por troca, respeitando o limite de ferramentas únicas. O [teste de comércio](../tests/test_trade.gd) cobre a interação com os vendedores, as trocas, o desgaste e o salvamento.
+
+### Piratas e abordagem
+
+- A viagem mantém até dois acampamentos em ilhas diferentes e dois navios em patrulha. Os acampamentos evitam vilas, baús de náufrago e bases. Ao derrotar o grupo, começa uma espera de 10 minutos de jogo até a próxima incursão em outra ilha.
+- Cada grupo tem um atirador. Os demais piratas usam espadas de ferro. Saia da linha de tiro durante a mira para desviar do disparo. Cada pirata deixa de 2 a 9 moedas e tem 9% de chance de deixar a própria arma. Atiradores também deixam três munições.
+- Os navios param quando você se aproxima. Nade em direção à escada lateral para subir. Os 1 a 3 baús de cada embarcação permitem apenas retiradas. Quando todos estiverem vazios, desembarque e afaste-se para encerrar a abordagem. Outra patrulha surge após 15 minutos de jogo. O casco não pode ser destruído nem pilotado.
+- Para forjar a espada de estanho, equipe uma barra de estanho e use **Interagir** na fornalha. A receita consome duas barras, uma madeira e um carvão. Recolha a espada após 14 segundos. Ela causa 43 de dano por golpe e dura 85 usos, contra 58 de dano e 240 usos da espada de ferro.
+
+O [teste de piratas e Banco](../tests/test_raids.gd) verifica pilhas, depósitos, morte, combate, abordagem, saque parcial, retorno dos encontros e retomada da viagem.
 
 ## Como os sistemas se conectam
 
@@ -113,7 +181,7 @@ Com o martelo de cobre equipado, o botão direito abre o [menu de construção](
 - A jangada compartilha malhas entre os módulos do mesmo tamanho e variante. O teste da área ocupada pelos móveis serve à construção, ao embarque e ao renascimento.
 - O terreno carrega trechos de **64 × 64 m** ao redor do jogador. Os dados de altura são compartilhados pela malha, pela colisão e pelas consultas usadas para posicionar fauna, vegetação e a jangada.
 - O carregamento dos trechos vizinhos distribui amostragem, malha e vegetação por vários quadros. O trecho do jogador precisa ter colisão imediatamente ao embarcar ou mudar de região.
-- **Novo jogo** sorteia a semente da [geografia da viagem](../scripts/world/voyage_layout.gd). A geração 4 distribui de 7 a 10 ilhas, inclusive a primeira, e varia a vegetação, o relevo, o bosque de algas, a caldeira, as cavernas, os destroços, o naufrágio e os territórios Apex. A abertura direta de `main_world.tscn` com **F6** usa o mapa clássico para testes.
+- **Novo jogo** sorteia a semente da [geografia da viagem](../scripts/world/voyage_layout.gd). A geração 5 distribui de 7 a 10 ilhas, inclusive a primeira, e varia a vegetação, o relevo, o bosque de algas, a caldeira, as cavernas, os destroços, o naufrágio e os territórios Apex. A abertura direta de `main_world.tscn` com **F6** usa o mapa clássico para testes.
 - `IslandPopulation.advance` usa o relógio da física, independente do horário solar. Ajuste `RENEW_SECONDS` e `GROW_SECONDS` para balancear os prazos. Cada recurso conserva seu identificador ao mudar de trecho. O sistema verifica a altura, o declive, as mudas e os corpos de colisão antes de renovar. Uma estrutura terrestre precisa de um corpo de colisão que cubra sua base.
 - `ItemCatalog.FRUITS` define nutrição e o item recebido após comer. Cada fruto ou cacho tem uma área na camada 16, detectada por `FruitRay` sem a coleta por proximidade. A máscara de colheita da árvore acompanha a carga dos trechos, o uso do machado e o salvamento. A copa volta a produzir após 600 segundos. A renovação automática se aplica às árvores silvestres. O jogador decide onde replantar as cultivadas.
 - O baú da jangada começa com uma bússola, duas fibras e um cantil metálico cheio. Cada acampamento guarda seu próprio saque. O baú do primeiro acampamento contém uma pedra e uma argila. Os demais contêm fibras e pedra, com 60% de chance de uma bússola.
@@ -121,7 +189,7 @@ Com o martelo de cobre equipado, o botão direito abre o [menu de construção](
 - Partindo da posição inicial da jangada, siga o rumo do barril até o casco submerso. A dica da receita do destilador informa o rumo e a distância. Abra o baú do naufrágio para aprender a receita. Instale o destilador com **E** numa fogueira livre. Com fogo e o cantil de água salgada equipado, use **E** para iniciar e aguarde 18 segundos antes de recolher o cantil com **E**.
 - O [recorte das cavernas](../scripts/world/cavern_cut.gd) usa os mesmos triângulos para o terreno e a colisão, inclusive nas divisas. O trecho central mantém os [depósitos e animais](../scripts/world/seabed_caverns.gd). A migração da geração 2 preserva as coordenadas horizontais e os identificadores de mineração. Se a posição antiga cair dentro da rocha, o personagem reaparece acima do leito. A geração distribui de 10 a 14 passagens com duas entradas, identificáveis pelos corais luminosos. [Arraias e águas-vivas](../scripts/creatures/cave_fauna.gd) são fauna ambiente. Os modelos `eagle_ray.glb` e `sea_nettle.glb` foram criados no Blender 2.79. O [shader](../shaders/cave_fauna.gdshader) anima as duas espécies e a campânula translúcida usa uma segunda superfície. Cardumes e tubarões usam o topo da rocha como limite de nado.
 - Mire no [veio](../scripts/world/marine_deposit.gd) e golpeie com a picareta. As pedras e uma jazida metálica ficam no piso de cada gruta. Os outros [veios](../scripts/world/ore_seam.gd) acompanham as paredes e perdem relevo com os golpes. As ramificações de um mesmo veio compartilham o desgaste e o saque. O piso de cada gruta acompanha o relevo local e fica cerca de 9 a 10 m abaixo do fundo ao redor. As grutas do recife têm pedra e cobre. Na faixa intermediária aparecem também estanho e ferro. Nas galerias mais distantes há ainda titânio. A picareta de cobre já extrai ferro. Para o titânio é preciso usar uma picareta de ferro ou de titânio. O desgaste persiste por jazida e a reposição ocorre 600 segundos de jogo após o último golpe que esgotou o veio.
-- Nas viagens de geração 4, as ilhas maiores têm galerias secas com duas entradas, carvão e cobre. A geração 3 mantém o relevo original. O carvão também aparece nas ilhas a céu aberto e nas entradas das grutas submersas.
+- A partir da geração 4, as ilhas maiores têm galerias secas com duas entradas, carvão e cobre. A geração 3 mantém o relevo original. O carvão também aparece nas ilhas a céu aberto e nas entradas das grutas submersas.
 - Fabrique a [fornalha](../scripts/structures/raft_furnace.gd) com seis pedras e dois carvões e coloque-a no convés ou em uma fundação. Equipe o minério, mire na fornalha e use **E** para fundir uma unidade. O carvão sai automaticamente do inventário. Use **E** de novo para recolher a barra. Cobre e estanho gastam um carvão por barra, ferro gasta dois e titânio gasta três.
 - O [catálogo](../scripts/items/item_catalog.gd) define durabilidade e força. Machados e picaretas de pedra, cobre, estanho, ferro e titânio duram 60, 120, 180, 270 e 420 acertos, respectivamente. Ferro e titânio retiram dois e três pontos de resistência por golpe de coleta. O dano de combate depende do tipo de ferramenta. O martelo de cobre serve para golpear e construir. A [fila de desgaste](../scripts/items/tool_wear.gd) mantém cada exemplar separado ao mover pilhas entre inventário e baú. A vara gasta um uso por captura, o remo por remada e as armas por impacto válido.
 - O aviso **↑ SUBA** compara o oxigênio restante com o tempo estimado de subida vertical e quatro segundos de margem. Considere o caminho de saída em cavernas.
@@ -152,7 +220,7 @@ Quando o jogador confirma a substituição de uma viagem, o jogo valida a nova g
 
 O mundo conta 300 segundos de jogo ativo entre gravações. A morte e a pausa suspendem o contador e o embarque adia a gravação. O [indicador de salvamento](../scripts/ui/save_spinner.gd) aparece por 1,35 s após uma gravação bem-sucedida. Em caso de erro de escrita, o jogo avisa e tenta novamente em 30 s. O [Diário de bordo](../scenes/ui/voyage_picker.tscn) apresenta as viagens no menu principal e pede confirmação na pausa quando falta uma vaga.
 
-O formato 7 preserva o estado da mobília durante o transporte e o armazenamento. Viagens anteriores começam com as pilhas de móveis sem carga adicional. O formato 6 inclui a mobília de cada fundação com orientação, carga, desgaste e tempo de preparo. O formato 5 grava as bases de cada viagem com posição, orientação, material, vida restante e abertura das portas. Viagens anteriores começam sem construções. O formato 4 preserva o desgaste individual das ferramentas, a carga da fornalha e o tempo restante de fundição, além do estado das jazidas e da geração da viagem. Ferramentas de arquivos antigos começam com a durabilidade cheia. Ao carregar os formatos 1 e 2, as garrafas passam a cantis com o mesmo conteúdo no inventário, na barra, nos baús e no destilador. O formato 2 conserva sua semente e o formato 1 usa a semente zero. Ambos mantêm a geografia anterior. Uma versão de arquivo ou geração mais nova bloqueia a retomada pela reserva e a gravação normal nessa vaga. A lança em voo conserva ponta, velocidade e tempo de voo. O projeto do destilador, o conteúdo da fogueira e o tempo de chuva também acompanham a viagem.
+O formato 11 registra o porte da embarcação. Viagens anteriores mantêm a jangada original, inclusive quando ela já tem mais de quatro extensões. O formato 10 mantém a carteira antiga como saldo protegido e grava as moedas físicas, bolsas no mundo, tripulações, cargas e tempos de reaparecimento. O formato 9 grava o saldo de Ouro de cada viagem. Arquivos anteriores carregam com saldo zero. O formato 8 grava a vida de cada extensão da jangada e salva os módulos em ordem de apoio. Extensões de viagens antigas começam com 100 PV. O formato 7 preserva o estado da mobília durante o transporte e o armazenamento. Viagens anteriores começam com as pilhas de móveis sem carga adicional. O formato 6 inclui a mobília de cada fundação com orientação, carga, desgaste e tempo de preparo. O formato 5 grava as bases de cada viagem com posição, orientação, material, vida restante e abertura das portas. Viagens anteriores começam sem construções. O formato 4 preserva o desgaste individual das ferramentas, a carga da fornalha e o tempo restante de fundição, além do estado das jazidas e da geração da viagem. Ferramentas de arquivos antigos começam com a durabilidade cheia. Ao carregar os formatos 1 e 2, as garrafas passam a cantis com o mesmo conteúdo no inventário, na barra, nos baús e no destilador. O formato 2 conserva sua semente e o formato 1 usa a semente zero. Ambos mantêm a geografia anterior. Uma versão de arquivo ou geração mais nova bloqueia a retomada pela reserva e a gravação normal nessa vaga. A lança em voo conserva ponta, velocidade e tempo de voo. O projeto do destilador, o conteúdo da fogueira e o tempo de chuva também acompanham a viagem.
 
 O [estado da viagem](../scripts/world/voyage_state.gd) é aplicado em uma nova instância de `main_world.tscn`. O terreno restaura os registros alterados antes de gerar colisões ao redor da posição salva. A vegetação silvestre usa identificadores da geração determinística. Mudanças na ordem de geração ou nos caminhos dos baús fixos exigem uma migração de versão. A carta comprime páginas de duas componentes por célula. Cardumes e efeitos transitórios são recriados.
 

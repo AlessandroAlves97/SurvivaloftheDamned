@@ -5,7 +5,8 @@ const Art := preload("res://scripts/items/nautical_art.gd")
 const Forge := preload("res://scripts/items/forge_art.gd")
 const Meshes := preload("res://scripts/items/survival_meshes.gd")
 const COAL := {"copper": 1, "tin": 1, "iron": 2, "titanium": 3}
-const SECONDS := {"copper": 10.0, "tin": 12.0, "iron": 18.0, "titanium": 24.0}
+const SWORD := {"tin_ingot": 2, "wood": 1, "coal": 1}
+const SECONDS := {"tin_sword": 14.0, "copper": 10.0, "tin": 12.0, "iron": 18.0, "titanium": 24.0}
 static var _body: ArrayMesh
 var metal := ""
 var remaining := 0.0
@@ -61,7 +62,7 @@ func _update_fire() -> void:
 	set_physics_process(_embers.visible)
 	_bar.visible = not metal.is_empty() and remaining <= 0
 	if _bar.visible:
-		_bar.mesh = Forge.bar(metal)
+		_bar.mesh = Forge.bar("tin" if metal == "tin_sword" else metal)
 
 
 func _physics_process(delta: float) -> void:
@@ -76,13 +77,17 @@ func _physics_process(delta: float) -> void:
 
 
 func get_interaction_prompt(equipped: String) -> String:
+	if metal == "tin_sword":
+		return "Forjando espada · %d s" % ceili(remaining) if remaining > 0 else "[E] Recolher espada de estanho"
 	if remaining > 0:
 		return "Fundindo %s · %d s" % [Catalog.ITEMS[metal].name.to_lower(), ceili(remaining)]
 	if not metal.is_empty():
 		return "[E] Recolher " + Catalog.ITEMS[metal + "_ingot"].name.to_lower()
+	if equipped == "tin_ingot":
+		return "[E] Forjar espada · 2 barras de estanho, 1 madeira e 1 carvão"
 	if COAL.has(equipped):
 		return "[E] Fundir %s · %d carvão" % [Catalog.ITEMS[equipped].name.to_lower(), COAL[equipped]]
-	return "Fornalha · Equipe um minério para fundir"
+	return "Fornalha · Equipe minério ou barra de estanho"
 
 
 func interact(player: Node) -> void:
@@ -92,12 +97,24 @@ func interact(player: Node) -> void:
 	if player.interaction_ray.get_collider() != self:
 		return
 	if not metal.is_empty():
-		var product := metal + "_ingot"
+		var product := metal if metal == "tin_sword" else metal + "_ingot"
 		metal = ""
 		_update_fire()
 		player.receive_resources({product: 1}, "+1 " + Catalog.ITEMS[product].name.to_lower())
 		return
 	var ore: String = player._get_equipped_item()
+	if ore == "tin_ingot":
+		for id in SWORD:
+			if player.inventory.get(id,0) < SWORD[id]:
+				player._show_feedback("Para forjar, use 2 barras de estanho, 1 madeira e 1 carvão.")
+				return
+		for id in SWORD:
+			player._debit_item(id,SWORD[id])
+		metal = "tin_sword"
+		remaining = SECONDS[metal]
+		_update_fire()
+		player._refresh_items()
+		return
 	if not COAL.has(ore) or player.inventory.get(ore, 0) < 1:
 		return
 	if player.inventory.get("coal", 0) < COAL[ore]:
@@ -117,7 +134,7 @@ func snapshot() -> Dictionary:
 
 func restore(data: Dictionary) -> void:
 	metal = data.get("metal", "")
-	if not COAL.has(metal):
+	if not SECONDS.has(metal):
 		metal = ""
 	remaining = clampf(data.get("left", 0), 0.0, SECONDS.get(metal, 0.0))
 	_update_fire()

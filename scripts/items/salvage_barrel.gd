@@ -17,6 +17,7 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	if _ocean:
+		global_position = _ocean.outside_hull(global_position,.7)
 		var bow := _ocean.height_at(global_position - Vector3.BACK * 0.46)
 		var stern := _ocean.height_at(global_position + Vector3.BACK * 0.46)
 		global_position.y = (bow + stern) * 0.5
